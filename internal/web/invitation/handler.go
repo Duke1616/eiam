@@ -81,6 +81,9 @@ func (h *Handler) CreateInvitation(ctx *ginx.Context, req CreateInvitationReq) (
 	// 注入租户 ID 到 Context
 	code, err := h.svc.CreateInvitation(ctx.Request.Context(), uid, req.MaxUses, expireAt, req.RoleCodes, req.RequireApproval)
 	if err != nil {
+		if errors.Is(err, errs.ErrInvitationRoleGrantExceeded) {
+			return ErrInvitationRoleGrantExceeded, err
+		}
 		return ErrInvitationCreateFailed, err
 	}
 
@@ -147,6 +150,9 @@ func (h *Handler) AcceptInvitation(ctx *ginx.Context, req AcceptInvitationReq) (
 		}
 		if errors.Is(err, errs.ErrAlreadyMember) {
 			return ErrAlreadyMember, err
+		}
+		if errors.Is(err, errs.ErrInvitationRoleGrantExceeded) {
+			return ErrInvitationRoleGrantExceeded, err
 		}
 		return ErrInvitationAcceptFailed, err
 	}
@@ -245,6 +251,9 @@ func (h *Handler) HandleJoinRequest(ctx *ginx.Context, req HandleJoinRequestReq)
 	if err := h.svc.HandleJoinRequest(ctx.Request.Context(), req.ID, req.Approve); err != nil {
 		if errors.Is(err, errs.ErrUnauthorizedHandle) {
 			return ErrUnauthorized, err
+		}
+		if errors.Is(err, errs.ErrInvitationRoleGrantExceeded) {
+			return ErrInvitationRoleGrantExceeded, err
 		}
 		if errors.Is(err, errs.ErrJoinRequestHandled) {
 			return ErrJoinRequestHandled, err
