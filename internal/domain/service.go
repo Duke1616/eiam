@@ -13,7 +13,7 @@ type Service struct {
 	Code        string `json:"code"`        // 唯一标识，如 "iam"
 	Name        string `json:"name"`        // 友好显示名，如 "身份访问管理"
 	Category    string `json:"category"`    // 服务分类：platform / external
-	TenantID    int64  `json:"tenant_id"`   // 归属租户ID（0或1表示全局/系统级）
+	TenantID    int64  `json:"tenant_id"`   // 归属租户ID（默认 1 表示系统根租户）
 	Description string `json:"description"` // 描述
 	Ctime       int64  `json:"ctime"`
 	Utime       int64  `json:"utime"`

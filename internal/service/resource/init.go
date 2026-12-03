@@ -7,6 +7,7 @@ import (
 	"github.com/Duke1616/eiam/assets"
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/service/resource/ingestion"
+	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/Duke1616/eiam/pkg/sorter"
 	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/Duke1616/eiam/pkg/web/capability/syncer"
@@ -69,10 +70,13 @@ func (i *Initializer) SyncServices(ctx context.Context) error {
 		return err
 	}
 
-	// 内置服务目录统一标记为 platform 分类，防止与外部接入服务混淆
+	// 内置服务目录统一标记为 platform 分类并归属系统根租户，防止与外部接入服务混淆
 	for idx := range services {
 		if services[idx].Category == "" {
 			services[idx].Category = domain.ServiceCategoryPlatform
+		}
+		if services[idx].TenantID <= 0 {
+			services[idx].TenantID = ctxutil.SystemTenantID
 		}
 	}
 

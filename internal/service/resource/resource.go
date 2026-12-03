@@ -179,8 +179,12 @@ func (s *resourceService) RegisterExternalService(ctx context.Context, svc domai
 
 	svc.Code = code
 	svc.Category = domain.ServiceCategoryExternal
-	if svc.TenantID == 0 {
-		svc.TenantID = ctxutil.GetTenantID(ctx).Int64()
+	if svc.TenantID <= 0 {
+		if tid := ctxutil.GetTenantID(ctx).Int64(); tid > 0 {
+			svc.TenantID = tid
+		} else {
+			svc.TenantID = ctxutil.SystemTenantID
+		}
 	}
 
 	id, err := s.svcRepo.Create(ctx, svc)

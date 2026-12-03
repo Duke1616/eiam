@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -14,7 +15,7 @@ type Service struct {
 	Code        string `gorm:"type:varchar(64);not null;uniqueIndex:uniq_idx_service_code;comment:'服务唯一码'"`
 	Name        string `gorm:"type:varchar(128);not null;comment:'展示名称'"`
 	Category    string `gorm:"type:varchar(32);not null;default:'platform';index:idx_service_category;comment:'服务分类: platform-平台内置 external-外部接入'"`
-	TenantId    int64  `gorm:"type:bigint;not null;default:0;comment:'归属租户ID'"`
+	TenantId    int64  `gorm:"type:bigint;not null;default:1;comment:'归属租户ID'"`
 	Description string `gorm:"type:text;comment:'服务描述'"`
 	Ctime       int64  `gorm:"type:bigint;not null;comment:'创建时间'"`
 	Utime       int64  `gorm:"type:bigint;not null;comment:'更新时间'"`
@@ -54,20 +55,27 @@ func (d *ServiceDAO) BatchUpsert(ctx context.Context, services []Service) error 
 		if services[i].Category == "" {
 			services[i].Category = "platform"
 		}
+		if services[i].TenantId <= 0 {
+			services[i].TenantId = ctxutil.SystemTenantID
+		}
 		services[i].Ctime = now
 		services[i].Utime = now
 	}
 
 	return d.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "code"}},
-		DoUpdates: clause.AssignmentColumns([]string{"name", "category", "description", "utime"}),
+		DoUpdates: clause.AssignmentColumns([]string{"name", "category", "tenant_id", "description", "utime"}),
 	}).Create(&services).Error
 }
 
+// Create 新增单个服务记录
 func (d *ServiceDAO) Create(ctx context.Context, service Service) (int64, error) {
 	now := time.Now().UnixMilli()
 	if service.Category == "" {
 		service.Category = "platform"
+	}
+	if service.TenantId <= 0 {
+		service.TenantId = ctxutil.SystemTenantID
 	}
 	service.Ctime = now
 	service.Utime = now
