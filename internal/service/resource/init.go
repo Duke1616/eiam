@@ -72,12 +72,8 @@ func (i *Initializer) SyncServices(ctx context.Context) error {
 
 	// 内置服务目录统一标记为 platform 分类并归属系统根租户，防止与外部接入服务混淆
 	for idx := range services {
-		if services[idx].Category == "" {
-			services[idx].Category = domain.ServiceCategoryPlatform
-		}
-		if services[idx].TenantID <= 0 {
-			services[idx].TenantID = ctxutil.SystemTenantID
-		}
+		services[idx].Category = domain.ServiceCategoryPlatform
+		services[idx].TenantID = ctxutil.SystemTenantID
 	}
 
 	// 2. 执行批量对齐

@@ -4,7 +4,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -55,9 +54,6 @@ func (d *ServiceDAO) BatchUpsert(ctx context.Context, services []Service) error 
 		if services[i].Category == "" {
 			services[i].Category = "platform"
 		}
-		if services[i].TenantId <= 0 {
-			services[i].TenantId = ctxutil.SystemTenantID
-		}
 		services[i].Ctime = now
 		services[i].Utime = now
 	}
@@ -73,9 +69,6 @@ func (d *ServiceDAO) Create(ctx context.Context, service Service) (int64, error)
 	now := time.Now().UnixMilli()
 	if service.Category == "" {
 		service.Category = "platform"
-	}
-	if service.TenantId <= 0 {
-		service.TenantId = ctxutil.SystemTenantID
 	}
 	service.Ctime = now
 	service.Utime = now
