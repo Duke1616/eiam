@@ -20,9 +20,10 @@ type Manifest struct {
 }
 
 type ServicePermissionEntry struct {
-	Code    string  `json:"code"`
-	Name    string  `json:"name"`
-	Entries []Entry `json:"entries"`
+	Code     string  `json:"code"`
+	Name     string  `json:"name"`
+	Category string  `json:"category"`
+	Entries  []Entry `json:"entries"`
 }
 
 type Entry struct {

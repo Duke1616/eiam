@@ -32,6 +32,11 @@ func (m *mockDiscoveryService) Sync(ctx context.Context, req capability.SyncRequ
 	return true, nil
 }
 
+func (m *mockDiscoveryService) InvalidateServiceCache(ctx context.Context, service string) error {
+	m.lastHash = ""
+	return nil
+}
+
 func (m *mockDiscoveryService) GenerateToken(ctx context.Context, serviceName string) (string, error) {
 	tok := "eiam_sct_test_" + serviceName
 	m.tokens[tok] = serviceName
@@ -53,7 +58,7 @@ func TestDiscoveryHandler_AuthAndHashCache(t *testing.T) {
 		viper.Set("discovery.auth_enabled", false)
 
 		mockSvc := &mockDiscoveryService{tokens: make(map[string]string)}
-		hdl := NewHandler(mockSvc, mockSvc)
+		hdl := NewHandler(mockSvc, mockSvc, nil)
 
 		engine := gin.New()
 		hdl.PublicRoutes(engine)
@@ -74,7 +79,7 @@ func TestDiscoveryHandler_AuthAndHashCache(t *testing.T) {
 		defer viper.Set("discovery.auth_enabled", false)
 
 		mockSvc := &mockDiscoveryService{tokens: make(map[string]string)}
-		hdl := NewHandler(mockSvc, mockSvc)
+		hdl := NewHandler(mockSvc, mockSvc, nil)
 
 		engine := gin.New()
 		hdl.PublicRoutes(engine)
@@ -98,7 +103,7 @@ func TestDiscoveryHandler_AuthAndHashCache(t *testing.T) {
 		token, err := mockSvc.GenerateToken(context.Background(), "ecmdb")
 		require.NoError(t, err)
 
-		hdl := NewHandler(mockSvc, mockSvc)
+		hdl := NewHandler(mockSvc, mockSvc, nil)
 
 		engine := gin.New()
 		hdl.PublicRoutes(engine)
@@ -124,7 +129,7 @@ func TestDiscoveryHandler_AuthAndHashCache(t *testing.T) {
 		orderToken, err := mockSvc.GenerateToken(context.Background(), "order-service")
 		require.NoError(t, err)
 
-		hdl := NewHandler(mockSvc, mockSvc)
+		hdl := NewHandler(mockSvc, mockSvc, nil)
 
 		engine := gin.New()
 		hdl.PublicRoutes(engine)

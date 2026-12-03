@@ -120,12 +120,152 @@ func TestReorderMenuHierarchyProtection(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			repo := &fakeResourceRepo{menus: tc.setupMenus}
-			svc := NewResourceService(repo, nil)
+			svc := NewResourceService(repo, nil, nil)
 
 			err := svc.ReorderMenu(context.Background(), tc.id, tc.targetPid, tc.targetPosition)
 			if tc.expectedErr != nil {
 				require.Error(t, err)
 				assert.ErrorIs(t, err, tc.expectedErr)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
+
+type fakeServiceRepo struct {
+	repository.IServiceRepository
+	services map[string]domain.Service
+	nextID   int64
+}
+
+func (f *fakeServiceRepo) Create(ctx context.Context, s domain.Service) (int64, error) {
+	f.nextID++
+	s.ID = f.nextID
+	f.services[s.Code] = s
+	return s.ID, nil
+}
+
+func (f *fakeServiceRepo) GetByCode(ctx context.Context, code string) (domain.Service, error) {
+	if s, ok := f.services[code]; ok {
+		return s, nil
+	}
+	return domain.Service{}, errs.ErrDatabaseError
+}
+
+func (f *fakeServiceRepo) UpdateByCode(ctx context.Context, s domain.Service) error {
+	existing := f.services[s.Code]
+	existing.Name = s.Name
+	existing.Description = s.Description
+	f.services[s.Code] = existing
+	return nil
+}
+
+func (f *fakeServiceRepo) DeleteByCode(ctx context.Context, code string) error {
+	delete(f.services, code)
+	return nil
+}
+
+func TestExternalServiceLifecycle(t *testing.T) {
+	testCases := []struct {
+		name      string
+		action    func(svc IResourceService) error
+		wantErr   bool
+		errSubstr string
+	}{
+		{
+			name: "成功注册外部服务并自动归类为 external",
+			action: func(svc IResourceService) error {
+				created, err := svc.RegisterExternalService(context.Background(), domain.Service{
+					Code:        "ext_billing",
+					Name:        "计费中心",
+					Description: "私有计费系统",
+				})
+				if err != nil {
+					return err
+				}
+				assert.Equal(t, domain.ServiceCategoryExternal, created.Category)
+				return nil
+			},
+			wantErr: false,
+		},
+		{
+			name: "禁止重复注册已存在的服务标识",
+			action: func(svc IResourceService) error {
+				_, err := svc.RegisterExternalService(context.Background(), domain.Service{
+					Code: "ext_existing",
+					Name: "重复服务",
+				})
+				return err
+			},
+			wantErr:   true,
+			errSubstr: "已存在",
+		},
+		{
+			name: "禁止使用平台核心服务保留字注册外部服务",
+			action: func(svc IResourceService) error {
+				_, err := svc.RegisterExternalService(context.Background(), domain.Service{
+					Code: "eflow",
+					Name: "冒充工单",
+				})
+				return err
+			},
+			wantErr:   true,
+			errSubstr: "保留字",
+		},
+		{
+			name: "禁止修改平台内置服务",
+			action: func(svc IResourceService) error {
+				return svc.UpdateExternalService(context.Background(), domain.Service{
+					Code: "cmdb",
+					Name: "被篡改",
+				})
+			},
+			wantErr:   true,
+			errSubstr: "不允许通过外部接口修改",
+		},
+		{
+			name: "允许修改外部服务",
+			action: func(svc IResourceService) error {
+				return svc.UpdateExternalService(context.Background(), domain.Service{
+					Code:        "ext_existing",
+					Name:        "更新后的名称",
+					Description: "更新描述",
+				})
+			},
+			wantErr: false,
+		},
+		{
+			name: "禁止删除平台内置服务",
+			action: func(svc IResourceService) error {
+				return svc.DeleteExternalService(context.Background(), "cmdb")
+			},
+			wantErr:   true,
+			errSubstr: "不允许删除",
+		},
+		{
+			name: "允许删除外部服务",
+			action: func(svc IResourceService) error {
+				return svc.DeleteExternalService(context.Background(), "ext_existing")
+			},
+			wantErr: false,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			svcRepo := &fakeServiceRepo{
+				services: map[string]domain.Service{
+					"cmdb":         {ID: 1, Code: "cmdb", Name: "资产管理", Category: domain.ServiceCategoryPlatform},
+					"ext_existing": {ID: 2, Code: "ext_existing", Name: "已有外部服务", Category: domain.ServiceCategoryExternal},
+				},
+				nextID: 10,
+			}
+			svc := NewResourceService(nil, svcRepo, nil)
+			err := tc.action(svc)
+			if tc.wantErr {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.errSubstr)
 			} else {
 				require.NoError(t, err)
 			}

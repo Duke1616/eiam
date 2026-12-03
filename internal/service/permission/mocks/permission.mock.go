@@ -546,6 +546,45 @@ func (c *MockIPermissionServiceGetAuthorizedMenusCall) DoAndReturn(f func(contex
 	return c
 }
 
+// GetAuthorizedMenusByPlatform mocks base method.
+func (m *MockIPermissionService) GetAuthorizedMenusByPlatform(ctx context.Context, username, platform string) (domain.MenuTree, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "GetAuthorizedMenusByPlatform", ctx, username, platform)
+	ret0, _ := ret[0].(domain.MenuTree)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// GetAuthorizedMenusByPlatform indicates an expected call of GetAuthorizedMenusByPlatform.
+func (mr *MockIPermissionServiceMockRecorder) GetAuthorizedMenusByPlatform(ctx, username, platform any) *MockIPermissionServiceGetAuthorizedMenusByPlatformCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetAuthorizedMenusByPlatform", reflect.TypeOf((*MockIPermissionService)(nil).GetAuthorizedMenusByPlatform), ctx, username, platform)
+	return &MockIPermissionServiceGetAuthorizedMenusByPlatformCall{Call: call}
+}
+
+// MockIPermissionServiceGetAuthorizedMenusByPlatformCall wrap *gomock.Call
+type MockIPermissionServiceGetAuthorizedMenusByPlatformCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockIPermissionServiceGetAuthorizedMenusByPlatformCall) Return(arg0 domain.MenuTree, arg1 error) *MockIPermissionServiceGetAuthorizedMenusByPlatformCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockIPermissionServiceGetAuthorizedMenusByPlatformCall) Do(f func(context.Context, string, string) (domain.MenuTree, error)) *MockIPermissionServiceGetAuthorizedMenusByPlatformCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockIPermissionServiceGetAuthorizedMenusByPlatformCall) DoAndReturn(f func(context.Context, string, string) (domain.MenuTree, error)) *MockIPermissionServiceGetAuthorizedMenusByPlatformCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // GetByCode mocks base method.
 func (m *MockIPermissionService) GetByCode(ctx context.Context, code string) (domain.Permission, error) {
 	m.ctrl.T.Helper()

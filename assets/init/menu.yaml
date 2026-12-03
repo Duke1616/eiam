@@ -617,6 +617,16 @@
       is_hidden: false
       is_keepalive: false
       platforms: ["iam"]
+  - name: ServiceGovernance
+    permission_code: "iam:service:view"
+    path: /iam/service
+    component: /pages/iam/service/index.vue
+    meta:
+      title: 服务接入
+      icon: service
+      is_hidden: false
+      is_keepalive: false
+      platforms: ["iam"]
   - name: PolicyManager
     permission_code: "iam:policy:view"
     path: /iam/permission/policy

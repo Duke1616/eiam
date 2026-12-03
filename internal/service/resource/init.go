@@ -69,6 +69,13 @@ func (i *Initializer) SyncServices(ctx context.Context) error {
 		return err
 	}
 
+	// 内置服务目录统一标记为 platform 分类，防止与外部接入服务混淆
+	for idx := range services {
+		if services[idx].Category == "" {
+			services[idx].Category = domain.ServiceCategoryPlatform
+		}
+	}
+
 	// 2. 执行批量对齐
 	return i.engine.IngestServices(ctx, services)
 }

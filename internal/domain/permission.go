@@ -147,9 +147,10 @@ type PermissionManifest struct {
 }
 
 type ServiceNode struct {
-	Code   string
-	Name   string
-	Groups []GroupNode
+	Code     string
+	Name     string
+	Category string
+	Groups   []GroupNode
 }
 
 type GroupNode struct {

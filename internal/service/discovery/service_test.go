@@ -32,6 +32,11 @@ func (m *mockDiscoveryCache) SetLastHash(ctx context.Context, service, hash stri
 	return nil
 }
 
+func (m *mockDiscoveryCache) DeleteLastHash(ctx context.Context, service string) error {
+	delete(m.hashes, service)
+	return nil
+}
+
 func (m *mockDiscoveryCache) TryLockSync(ctx context.Context, service, owner string, expiration time.Duration) (bool, error) {
 	if m.locked[service] {
 		return false, nil

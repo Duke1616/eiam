@@ -14,6 +14,8 @@ type IDiscoveryCache interface {
 	GetLastHash(ctx context.Context, service string) (string, error)
 	// SetLastHash 设置服务已同步的最新资产 Hash
 	SetLastHash(ctx context.Context, service, hash string) error
+	// DeleteLastHash 清除服务已同步的资产 Hash 缓存
+	DeleteLastHash(ctx context.Context, service string) error
 	// TryLockSync 尝试获取微服务对账分布式锁，通过 owner 标识防误删 (默认过期 15s)
 	TryLockSync(ctx context.Context, service, owner string, expiration time.Duration) (bool, error)
 	// UnlockSync 释放微服务对账分布式锁，仅当锁属于指定 owner 时才删除
@@ -59,6 +61,10 @@ func (c *discoveryCache) GetLastHash(ctx context.Context, service string) (strin
 func (c *discoveryCache) SetLastHash(ctx context.Context, service, hash string) error {
 	// 永久有效或长期保存，直到下次版本变更覆盖
 	return c.client.Set(ctx, c.hashKey(service), hash, 0).Err()
+}
+
+func (c *discoveryCache) DeleteLastHash(ctx context.Context, service string) error {
+	return c.client.Del(ctx, c.hashKey(service)).Err()
 }
 
 func (c *discoveryCache) TryLockSync(ctx context.Context, service, owner string, expiration time.Duration) (bool, error) {

@@ -14,6 +14,8 @@ import (
 type IDiscoveryService interface {
 	// Sync 接收微服务资产上报请求，执行分布式短路判定、防并发互斥与资产入库
 	Sync(ctx context.Context, req capability.SyncRequest) (isNew bool, err error)
+	// InvalidateServiceCache 清除指定服务的资产 Hash 缓存，避免删除重建后误触发短路
+	InvalidateServiceCache(ctx context.Context, service string) error
 }
 
 type discoveryService struct {
@@ -71,4 +73,8 @@ func (s *discoveryService) Sync(ctx context.Context, req capability.SyncRequest)
 	_ = s.cache.SetLastHash(context.Background(), req.Service, currentHash)
 
 	return true, nil
+}
+
+func (s *discoveryService) InvalidateServiceCache(ctx context.Context, service string) error {
+	return s.cache.DeleteLastHash(ctx, service)
 }

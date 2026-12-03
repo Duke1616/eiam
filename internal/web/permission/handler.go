@@ -83,9 +83,10 @@ func (h *Handler) GetPermissionManifest(ctx *ginx.Context) (ginx.Result, error) 
 			Actions: h.toActionVOs(reg.Permissions),
 			Services: lo.Map(reg.Services, func(src domain.ServiceNode, _ int) ServicePermissionEntry {
 				return ServicePermissionEntry{
-					Code:    src.Code,
-					Name:    src.Name,
-					Entries: h.toEntryVOs(src.Groups),
+					Code:     src.Code,
+					Name:     src.Name,
+					Category: src.Category,
+					Entries:  h.toEntryVOs(src.Groups),
 				}
 			}),
 		},
@@ -195,7 +196,8 @@ func (h *Handler) GetAuthorizedMenus(ctx *ginx.Context, sess session.Session) (g
 		return ErrUnauthenticated, nil
 	}
 
-	menus, err := h.svc.GetAuthorizedMenus(ctx.Request.Context(), username)
+	platform, _ := ctx.Query("platform").AsString()
+	menus, err := h.svc.GetAuthorizedMenusByPlatform(ctx.Request.Context(), username, platform)
 	if err != nil {
 		return ErrAuthMenuFailed, err
 	}

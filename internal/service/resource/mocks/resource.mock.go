@@ -70,6 +70,20 @@ func (mr *MockIResourceServiceMockRecorder) CreateAPI(ctx, a any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CreateAPI", reflect.TypeOf((*MockIResourceService)(nil).CreateAPI), ctx, a)
 }
 
+// DeleteExternalService mocks base method.
+func (m *MockIResourceService) DeleteExternalService(ctx context.Context, code string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteExternalService", ctx, code)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteExternalService indicates an expected call of DeleteExternalService.
+func (mr *MockIResourceServiceMockRecorder) DeleteExternalService(ctx, code any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteExternalService", reflect.TypeOf((*MockIResourceService)(nil).DeleteExternalService), ctx, code)
+}
+
 // FindAPIByPath mocks base method.
 func (m *MockIResourceService) FindAPIByPath(ctx context.Context, service, method, path string) (domain.API, error) {
 	m.ctrl.T.Helper()
@@ -130,6 +144,21 @@ func (mr *MockIResourceServiceMockRecorder) ListServices(ctx any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListServices", reflect.TypeOf((*MockIResourceService)(nil).ListServices), ctx)
 }
 
+// RegisterExternalService mocks base method.
+func (m *MockIResourceService) RegisterExternalService(ctx context.Context, svc domain.Service) (domain.Service, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RegisterExternalService", ctx, svc)
+	ret0, _ := ret[0].(domain.Service)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// RegisterExternalService indicates an expected call of RegisterExternalService.
+func (mr *MockIResourceServiceMockRecorder) RegisterExternalService(ctx, svc any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RegisterExternalService", reflect.TypeOf((*MockIResourceService)(nil).RegisterExternalService), ctx, svc)
+}
+
 // ReorderMenu mocks base method.
 func (m *MockIResourceService) ReorderMenu(ctx context.Context, id, targetPid, targetPosition int64) error {
 	m.ctrl.T.Helper()
@@ -156,4 +185,18 @@ func (m *MockIResourceService) SyncMenus(ctx context.Context, menus domain.MenuT
 func (mr *MockIResourceServiceMockRecorder) SyncMenus(ctx, menus any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SyncMenus", reflect.TypeOf((*MockIResourceService)(nil).SyncMenus), ctx, menus)
+}
+
+// UpdateExternalService mocks base method.
+func (m *MockIResourceService) UpdateExternalService(ctx context.Context, svc domain.Service) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "UpdateExternalService", ctx, svc)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// UpdateExternalService indicates an expected call of UpdateExternalService.
+func (mr *MockIResourceServiceMockRecorder) UpdateExternalService(ctx, svc any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateExternalService", reflect.TypeOf((*MockIResourceService)(nil).UpdateExternalService), ctx, svc)
 }

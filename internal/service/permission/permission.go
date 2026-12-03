@@ -262,10 +262,23 @@ func (s *permissionService) GetAuthorizedCodes(ctx context.Context, username str
 
 // GetAuthorizedMenus 过滤授权菜单并构建层级树
 func (s *permissionService) GetAuthorizedMenus(ctx context.Context, username string) (domain.MenuTree, error) {
+	return s.GetAuthorizedMenusByPlatform(ctx, username, "")
+}
+
+// GetAuthorizedMenusByPlatform 按指定平台过滤授权菜单并构建层级树，避免无关菜单进入 OPA 计算
+func (s *permissionService) GetAuthorizedMenusByPlatform(ctx context.Context, username, platform string) (domain.MenuTree, error) {
 	// 1. 拉取元数据全集体
 	allMenus, err := s.resourceSvc.ListAllMenus(ctx)
 	if err != nil || len(allMenus) == 0 {
 		return domain.MenuTree{}, err
+	}
+
+	// 若指定了平台过滤，在进入 OPA 批量裁决前先裁剪菜单范围（含祖先节点）以降低开销
+	if platform = strings.TrimSpace(platform); platform != "" {
+		allMenus = filterMenusByPlatform(allMenus, platform)
+		if len(allMenus) == 0 {
+			return domain.MenuTree{}, nil
+		}
 	}
 
 	// 2. 获取权限底数与策略池
@@ -299,6 +312,24 @@ func (s *permissionService) GetAuthorizedMenus(ctx context.Context, username str
 	// 5. 执行可见性过滤与拓扑恢复
 	filtered := s.filterAccessibleMenus(allMenus, codesMap, allowedURNs)
 	return domain.MenuList(filtered).ToTree(), nil
+}
+
+// filterMenusByPlatform 按目标平台筛选菜单并保留其祖先路径以维持树形结构完整
+func filterMenusByPlatform(all []domain.Menu, platform string) []domain.Menu {
+	idMap := slice.ToMap(all, func(m domain.Menu) int64 { return m.ID })
+	keep := set.NewMapSet[int64](len(all))
+
+	for _, m := range all {
+		if slices.Contains(m.Meta.Platforms, platform) {
+			for id := m.ID; id != 0 && !keep.Exist(id); id = idMap[id].ParentID {
+				keep.Add(id)
+			}
+		}
+	}
+
+	return lo.Filter(all, func(m domain.Menu, _ int) bool {
+		return keep.Exist(m.ID)
+	})
 }
 
 // filterByBoundary 根据系统边界定义，剔除当前租户无权查看的 URN 列表
@@ -529,14 +560,21 @@ func (s *permissionService) toServiceNodes(perms []domain.Permission, svcMap map
 
 	nodes := lo.MapToSlice(svcGroups, func(svcCode string, permsInSvc []domain.Permission) domain.ServiceNode {
 		svcName := strings.ToUpper(svcCode)
-		if meta, ok := svcMap[svcCode]; ok && meta.Name != "" {
-			svcName = meta.Name
+		category := domain.ServiceCategoryPlatform
+		if meta, ok := svcMap[svcCode]; ok {
+			if meta.Name != "" {
+				svcName = meta.Name
+			}
+			if meta.Category != "" {
+				category = meta.Category
+			}
 		}
 
 		return domain.ServiceNode{
-			Code:   svcCode,
-			Name:   svcName,
-			Groups: s.buildGroupNodes(permsInSvc),
+			Code:     svcCode,
+			Name:     svcName,
+			Category: category,
+			Groups:   s.buildGroupNodes(permsInSvc),
 		}
 	})
 

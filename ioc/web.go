@@ -89,6 +89,7 @@ func InitGinWebServer(sp session.Provider, listener net.Listener, mdls []gin.Han
 	permissionHdl.PrivateRoutes(server.Engine)
 	identitySourceHdl.PrivateRoutes(server.Engine)
 	invitationHdl.PrivateRoutes(server.Engine)
+	discoveryHdl.PrivateRoutes(server.Engine)
 	auditHdl.PrivateRoutes(server.Engine)
 	idpHdl.PrivateRoutes(server.Engine)
 

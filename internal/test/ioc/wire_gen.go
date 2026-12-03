@@ -52,7 +52,7 @@ func InitPermissionSuiteDeps() (*PermissionSuiteDeps, error) {
 	iResourceRepository := repository.NewResourceRepository(iResourceDAO, iResourceCache)
 	iServiceDAO := dao.NewServiceDAO(db)
 	iServiceRepository := repository.NewServiceRepository(iServiceDAO)
-	iResourceService := resource.NewResourceService(iResourceRepository, iServiceRepository)
+	iResourceService := resource.NewResourceService(iResourceRepository, iServiceRepository, iPermissionRepository)
 	iSubjectRegistry := ProvideTestSubjectRegistry()
 	iAuthorizer := ioc.InitOPA()
 	iPermissionService := permission.NewPermissionService(syncedEnforcer, iPolicyService, iRoleService, iSubjectRegistry, iResourceService, iPermissionRepository, iAuthorizer, iBoundaryChecker, iTenantRepository)

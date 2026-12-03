@@ -114,7 +114,7 @@ func TestPermissionService_GetPermissionManifest_Cache(t *testing.T) {
 					{Service: "iam", Code: "test:view", Name: "测试权限", Scope: domain.ScopeTenant},
 				},
 				Services: []domain.ServiceNode{
-					{Code: "iam", Name: "权限系统", Groups: nil},
+					{Code: "iam", Name: "权限系统", Category: domain.ServiceCategoryPlatform, Groups: nil},
 				},
 			},
 			wantErr: nil,

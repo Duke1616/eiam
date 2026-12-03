@@ -2,10 +2,14 @@ package resource
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/errs"
 	"github.com/Duke1616/eiam/internal/repository"
+	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/Duke1616/eiam/pkg/sorter"
 	"github.com/samber/lo"
 )
@@ -35,6 +39,12 @@ type IResourceService interface {
 
 	// BatchRegisterServices 批量注册或更新服务元数据
 	BatchRegisterServices(ctx context.Context, services []domain.Service) error
+	// RegisterExternalService 注册外部接入服务（校验保留字并强制归类为 external）
+	RegisterExternalService(ctx context.Context, svc domain.Service) (domain.Service, error)
+	// UpdateExternalService 更新外部接入服务元数据（禁止修改平台内置服务）
+	UpdateExternalService(ctx context.Context, svc domain.Service) error
+	// DeleteExternalService 删除外部接入服务（禁止删除平台内置服务）
+	DeleteExternalService(ctx context.Context, code string) error
 	// ListServices 获取所有已登记的服务
 	ListServices(ctx context.Context) ([]domain.Service, error)
 	// GetServiceByCode 获取特定服务详情
@@ -42,14 +52,20 @@ type IResourceService interface {
 }
 
 type resourceService struct {
-	repo    repository.IResourceRepository
-	svcRepo repository.IServiceRepository
+	repo     repository.IResourceRepository
+	svcRepo  repository.IServiceRepository
+	permRepo repository.IPermissionRepository
 }
 
-func NewResourceService(repo repository.IResourceRepository, svcRepo repository.IServiceRepository) IResourceService {
+func NewResourceService(
+	repo repository.IResourceRepository,
+	svcRepo repository.IServiceRepository,
+	permRepo repository.IPermissionRepository,
+) IResourceService {
 	return &resourceService{
-		repo:    repo,
-		svcRepo: svcRepo,
+		repo:     repo,
+		svcRepo:  svcRepo,
+		permRepo: permRepo,
 	}
 }
 
@@ -143,6 +159,91 @@ func (s *resourceService) checkCycle(ctx context.Context, id, targetPid int64) e
 
 func (s *resourceService) BatchRegisterServices(ctx context.Context, services []domain.Service) error {
 	return s.svcRepo.BatchSave(ctx, services)
+}
+
+var reservedPlatformServiceCodes = []string{
+	"iam", "eiam", "cmdb", "ecmdb", "ticket", "eflow", "flow", "task", "etask", "alert",
+}
+
+func (s *resourceService) RegisterExternalService(ctx context.Context, svc domain.Service) (domain.Service, error) {
+	code := strings.TrimSpace(svc.Code)
+	if code == "" {
+		return domain.Service{}, fmt.Errorf("服务唯一码不能为空")
+	}
+	if slices.Contains(reservedPlatformServiceCodes, strings.ToLower(code)) {
+		return domain.Service{}, fmt.Errorf("服务标识 [%s] 为平台核心服务保留字，禁止占用", code)
+	}
+	if existing, err := s.svcRepo.GetByCode(ctx, code); err == nil && existing.ID > 0 {
+		return domain.Service{}, fmt.Errorf("服务标识 [%s] 已存在", code)
+	}
+
+	svc.Code = code
+	svc.Category = domain.ServiceCategoryExternal
+	if svc.TenantID == 0 {
+		svc.TenantID = ctxutil.GetTenantID(ctx).Int64()
+	}
+
+	id, err := s.svcRepo.Create(ctx, svc)
+	if err != nil {
+		return domain.Service{}, err
+	}
+	svc.ID = id
+	return svc, nil
+}
+
+// ensureExternalService 校验目标服务存在且为外部接入服务，防止误操作平台内置服务
+func (s *resourceService) ensureExternalService(ctx context.Context, code, action string) error {
+	existing, err := s.svcRepo.GetByCode(ctx, code)
+	if err != nil {
+		return err
+	}
+	if existing.IsPlatform() {
+		return fmt.Errorf("平台内置服务 [%s] 不允许%s", code, action)
+	}
+	return nil
+}
+
+func (s *resourceService) UpdateExternalService(ctx context.Context, svc domain.Service) error {
+	if err := s.ensureExternalService(ctx, svc.Code, "通过外部接口修改"); err != nil {
+		return err
+	}
+	if err := s.svcRepo.UpdateByCode(ctx, svc); err != nil {
+		return err
+	}
+	if s.permRepo != nil {
+		_ = s.permRepo.ClearAllPermissionCaches(ctx)
+	}
+	return nil
+}
+
+func (s *resourceService) DeleteExternalService(ctx context.Context, code string) error {
+	if err := s.ensureExternalService(ctx, code, "删除"); err != nil {
+		return err
+	}
+
+	if s.permRepo == nil {
+		return s.svcRepo.DeleteByCode(ctx, code)
+	}
+
+	// 全局资产统一归属系统根租户，级联清理外部服务的权限、绑定、API 与服务目录记录
+	sysCtx := ctxutil.WithTenantID(ctx, ctxutil.SystemTenantID)
+	err := s.permRepo.Transaction(sysCtx, func(txCtx context.Context) error {
+		if err := s.permRepo.PhysicalClearService(txCtx, code, ""); err != nil {
+			return fmt.Errorf("清理外部服务权限资产失败: %w", err)
+		}
+		if s.repo != nil {
+			if err := s.repo.DeleteAPIsByServiceAndURNs(txCtx, code, "", nil); err != nil {
+				return fmt.Errorf("清理外部服务 API 资产失败: %w", err)
+			}
+		}
+		return s.svcRepo.DeleteByCode(txCtx, code)
+	})
+	if err != nil {
+		return err
+	}
+
+	_ = s.permRepo.ClearAllPermissionCaches(ctx)
+	return nil
 }
 
 func (s *resourceService) ListServices(ctx context.Context) ([]domain.Service, error) {
