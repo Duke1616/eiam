@@ -14,7 +14,7 @@ type Service struct {
 	Code        string `gorm:"type:varchar(64);not null;uniqueIndex:uniq_idx_service_code;comment:'服务唯一码'"`
 	Name        string `gorm:"type:varchar(128);not null;comment:'展示名称'"`
 	Category    string `gorm:"type:varchar(32);not null;default:'platform';index:idx_service_category;comment:'服务分类: platform-平台内置 external-外部接入'"`
-	TenantId    int64  `gorm:"type:bigint;not null;default:1;comment:'归属租户ID'"`
+	TenantId    int64  `gorm:"type:bigint;not null;default:1;comment:'归属租户ID'" eiam:"shared:category='platform'"`
 	Description string `gorm:"type:text;comment:'服务描述'"`
 	Ctime       int64  `gorm:"type:bigint;not null;comment:'创建时间'"`
 	Utime       int64  `gorm:"type:bigint;not null;comment:'更新时间'"`
