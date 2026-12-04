@@ -260,3 +260,24 @@ type MfaLoginVerifyRequest struct {
 	MfaToken string `json:"mfa_token"`
 	Code     string `json:"code"`
 }
+
+type CreatePersonalTokenReq struct {
+	Name      string `json:"name" binding:"required"`
+	ExpiresAt int64  `json:"expires_at"`
+}
+
+type UpdatePersonalTokenStatusReq struct {
+	ID     int64 `json:"id" binding:"required"`
+	Status uint8 `json:"status" binding:"required"`
+}
+
+type PersonalTokenVO struct {
+	ID          int64  `json:"id"`
+	TenantID    int64  `json:"tenant_id"`
+	Name        string `json:"name"`
+	TokenPrefix string `json:"token_prefix"`
+	RawToken    string `json:"raw_token,omitempty"`
+	ExpiresAt   int64  `json:"expires_at"`
+	Status      uint8  `json:"status"`
+	Ctime       int64  `json:"ctime"`
+}

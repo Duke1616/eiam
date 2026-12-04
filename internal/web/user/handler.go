@@ -4,6 +4,7 @@ import (
 	idsource "github.com/Duke1616/eiam/internal/service/identity_source"
 	permsvc "github.com/Duke1616/eiam/internal/service/permission"
 	"github.com/Duke1616/eiam/internal/service/tenant"
+	tokensvc "github.com/Duke1616/eiam/internal/service/token"
 	usersvc "github.com/Duke1616/eiam/internal/service/user"
 	"github.com/Duke1616/eiam/internal/service/user/ldap"
 	"github.com/Duke1616/eiam/internal/service/user/passkey"
@@ -25,6 +26,7 @@ type Handler struct {
 	idsSvc      idsource.IService
 	passkeySvc  passkey.IPasskeyService
 	permSvc     permsvc.IPermissionService
+	tokenSvc    tokensvc.IPersonalTokenService
 	logger      *elog.Component
 }
 
@@ -36,6 +38,7 @@ func NewUserHandler(
 	idsSvc idsource.IService,
 	passkeySvc passkey.IPasskeyService,
 	permSvc permsvc.IPermissionService,
+	tokenSvc tokensvc.IPersonalTokenService,
 ) *Handler {
 	return &Handler{
 		IRegistry:   capability.NewRegistry("iam", "user", "用户管理"),
@@ -46,6 +49,7 @@ func NewUserHandler(
 		idsSvc:      idsSvc,
 		passkeySvc:  passkeySvc,
 		permSvc:     permSvc,
+		tokenSvc:    tokenSvc,
 		logger:      elog.DefaultLogger,
 	}
 }
@@ -93,6 +97,12 @@ func (h *Handler) IdentityRoutes(server *gin.Engine) {
 
 	// 用户绑定的第三方凭证
 	g.GET("/identity/list", ginx.S(h.ListMyIdentities))
+
+	// 租户内个人 API Token 自助管理（自动绑定当前登录用户与当前租户）
+	g.POST("/tokens", ginx.BS[CreatePersonalTokenReq](h.CreatePersonalToken))
+	g.GET("/tokens", ginx.S(h.ListPersonalTokens))
+	g.POST("/tokens/status", ginx.BS[UpdatePersonalTokenStatusReq](h.UpdatePersonalTokenStatus))
+	g.DELETE("/tokens/:id", ginx.S(h.DeletePersonalToken))
 }
 
 func (h *Handler) PrivateRoutes(server *gin.Engine) {

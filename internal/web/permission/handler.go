@@ -2,10 +2,13 @@ package permission
 
 import (
 	"context"
+	"strconv"
+	"strings"
 
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/pkg/middleware"
 	permissionsvc "github.com/Duke1616/eiam/internal/service/permission"
+	tokensvc "github.com/Duke1616/eiam/internal/service/token"
 	permcontract "github.com/Duke1616/eiam/pkg/contract/permission"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/Duke1616/eiam/pkg/pbac"
@@ -18,13 +21,15 @@ import (
 
 type Handler struct {
 	capability.IRegistry
-	svc     permissionsvc.IPermissionService
-	matcher middleware.IAuditMatcher
+	svc      permissionsvc.IPermissionService
+	tokenSvc tokensvc.IPersonalTokenService
+	matcher  middleware.IAuditMatcher
 }
 
-func NewHandler(svc permissionsvc.IPermissionService, matcher middleware.IAuditMatcher) *Handler {
+func NewHandler(svc permissionsvc.IPermissionService, tokenSvc tokensvc.IPersonalTokenService, matcher middleware.IAuditMatcher) *Handler {
 	return &Handler{
 		svc:       svc,
+		tokenSvc:  tokenSvc,
 		matcher:   matcher,
 		IRegistry: capability.NewRegistry("iam", "permission", "权限管理"),
 	}
@@ -171,15 +176,34 @@ func (h *Handler) CheckPolicy(ctx *ginx.Context, req CheckPolicyReq) (ginx.Resul
 	}, nil
 }
 
-// ctxWithAuth 辅助方法：从请求中提取 Session 并确保 Context 带有身份信息
+// ctxWithAuth 辅助方法：识别专用标头 X-Eiam-Token 个人 API Token 或回退至用户 Session 双模认证
 func (h *Handler) ctxWithAuth(ctx *ginx.Context) (context.Context, session.Claims, error) {
+	reqCtx := ctx.Request.Context()
+
+	// 1. 仅从专用标头 X-Eiam-Token 识别个人 API Token，彻底隔离 Cookie / Authorization 双模会话
+	if rawToken := extractPersonalToken(ctx); domain.IsPersonalToken(rawToken) && h.tokenSvc != nil {
+		pt, err := h.tokenSvc.Verify(reqCtx, rawToken)
+		if err != nil {
+			return nil, session.Claims{}, err
+		}
+		reqCtx = ctxutil.WithUserInfo(reqCtx, pt.UserID, pt.TenantID, pt.Username)
+		claims := session.Claims{
+			Uid: pt.UserID,
+			Data: map[string]string{
+				"tenant_id": strconv.FormatInt(pt.TenantID, 10),
+				"username":  pt.Username,
+			},
+		}
+		return reqCtx, claims, nil
+	}
+
+	// 2. 回退至标准用户交互会话 (Cookie / Authorization JWT)
 	sess, err := session.Get(ctx)
 	if err != nil {
 		return nil, session.Claims{}, err
 	}
 
 	claims := sess.Claims()
-	reqCtx := ctx.Request.Context()
 
 	// 优先复用全局中间件已注入的租户与用户上下文，缺失时从 Claims 回退注入
 	if ctxutil.GetTenantID(reqCtx) == 0 {
@@ -188,6 +212,17 @@ func (h *Handler) ctxWithAuth(ctx *ginx.Context) (context.Context, session.Claim
 	}
 
 	return reqCtx, claims, nil
+}
+
+func extractPersonalToken(ctx *ginx.Context) string {
+	val := strings.TrimSpace(ctx.GetHeader("X-Eiam-Token"))
+	if val == "" {
+		return ""
+	}
+	if len(val) > 7 && strings.EqualFold(val[:7], "Bearer ") {
+		val = strings.TrimSpace(val[7:])
+	}
+	return val
 }
 
 func (h *Handler) GetAuthorizedMenus(ctx *ginx.Context, sess session.Session) (ginx.Result, error) {

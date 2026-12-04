@@ -29,6 +29,7 @@ import (
 	"github.com/Duke1616/eiam/internal/service/resource/ingestion"
 	"github.com/Duke1616/eiam/internal/service/role"
 	"github.com/Duke1616/eiam/internal/service/tenant"
+	"github.com/Duke1616/eiam/internal/service/token"
 	"github.com/Duke1616/eiam/internal/service/user"
 	"github.com/Duke1616/eiam/internal/service/user/ldap"
 	"github.com/Duke1616/eiam/internal/service/user/passkey"
@@ -107,12 +108,15 @@ func InitApp() (*App, error) {
 	iResourceService := resource.NewResourceService(iResourceRepository, iServiceRepository, iPermissionRepository)
 	iAuthorizer := InitOPA()
 	iPermissionService := permission.NewPermissionService(syncedEnforcer, iPolicyService, iRoleService, iSubjectRegistry, iResourceService, iPermissionRepository, iAuthorizer, iBoundaryChecker, iTenantRepository)
-	handler := user2.NewUserHandler(iUserService, iAuthCoordinator, iTenantService, iLdapService, iService, iPasskeyService, iPermissionService)
+	iPersonalTokenDAO := dao.NewPersonalTokenDAO(db)
+	iPersonalTokenRepository := repository.NewPersonalTokenRepository(iPersonalTokenDAO)
+	iPersonalTokenService := token.NewPersonalTokenService(iPersonalTokenRepository, iUserRepository)
+	handler := user2.NewUserHandler(iUserService, iAuthCoordinator, iTenantService, iLdapService, iService, iPasskeyService, iPermissionService, iPersonalTokenService)
 	policyHandler := policy2.NewHandler(iPolicyService, iUserService, iPermissionService)
 	tenantHandler := tenant2.NewHandler(iTenantService, iPermissionService)
 	auditConfig := InitAuditConfig()
 	iAuditMatcher := InitAuditMatcher(auditConfig)
-	permissionHandler := permission2.NewHandler(iPermissionService, iAuditMatcher)
+	permissionHandler := permission2.NewHandler(iPermissionService, iPersonalTokenService, iAuditMatcher)
 	roleHandler := role2.NewHandler(iRoleService, iPermissionService, iUserService)
 	iDepartmentDAO := dao.NewDepartmentDAO(db)
 	iDepartmentRepository := repository.NewDepartmentRepository(iDepartmentDAO, iUserRepository)

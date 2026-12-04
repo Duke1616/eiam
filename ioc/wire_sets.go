@@ -23,6 +23,7 @@ import (
 	"github.com/Duke1616/eiam/internal/service/resource/ingestion"
 	role "github.com/Duke1616/eiam/internal/service/role"
 	tenantsvc "github.com/Duke1616/eiam/internal/service/tenant"
+	tokensvc "github.com/Duke1616/eiam/internal/service/token"
 	usersvc "github.com/Duke1616/eiam/internal/service/user"
 	"github.com/Duke1616/eiam/internal/service/user/ldap"
 	"github.com/Duke1616/eiam/internal/service/user/passkey"
@@ -80,10 +81,13 @@ var (
 		cache.NewIdentitySourceCache,
 		dao.NewUserDAO,
 		dao.NewIdentitySourceDAO,
+		dao.NewPersonalTokenDAO,
 		repository.NewUserRepository,
 		repository.NewIdentitySourceRepository,
+		repository.NewPersonalTokenRepository,
 		usersvc.NewAuthCoordinator,
 		usersvc.NewUserService,
+		tokensvc.NewPersonalTokenService,
 		passkey.NewPasskeyService,
 		ldap.NewLdapService,
 		InitIdentitySourceService,

@@ -5,6 +5,8 @@ import "errors"
 var (
 	// ErrDatabaseError 数据库通用错误
 	ErrDatabaseError = errors.New("数据库错误")
+	// ErrInvalidParams 参数无效
+	ErrInvalidParams = errors.New("参数无效")
 
 	// ErrRoleCycleInheritance 角色继承存在死循环
 	ErrRoleCycleInheritance = errors.New("角色继承存在死循环")
@@ -56,6 +58,11 @@ var (
 	ErrTenantKeyDisabled = errors.New("租户凭证已被禁用")
 	ErrInvalidTenantKey  = errors.New("凭证密钥不正确")
 	ErrInvalidToken      = errors.New("无效的通信令牌")
+
+	// 个人 API Token 相关错误
+	ErrPersonalTokenNotFound = errors.New("个人 API Token 不存在")
+	ErrPersonalTokenDisabled = errors.New("个人 API Token 已被禁用")
+	ErrPersonalTokenExpired  = errors.New("个人 API Token 已过期")
 
 	// MFA 多因素认证相关错误
 	ErrMfaAttemptsExhausted = errors.New("MFA 验证失败次数过多")

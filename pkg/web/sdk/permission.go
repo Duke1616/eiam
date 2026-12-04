@@ -26,7 +26,7 @@ import (
 
 var (
 	// forwardHeaders 定义需要向下透传的 HTTP 标头白名单
-	forwardHeaders = []string{"Authorization", "Cookie", "X-Request-Id"}
+	forwardHeaders = []string{"Authorization", "X-Eiam-Token", "Cookie", "X-Request-Id"}
 
 	// bufferPool 复用 JSON 序列化 Buffer，高并发鉴权下避免频繁堆分配与 GC 压力
 	bufferPool = sync.Pool{
