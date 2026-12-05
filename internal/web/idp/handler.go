@@ -118,33 +118,33 @@ func (h *Handler) registerProtocolRoutes(rg *gin.RouterGroup) {
 }
 
 // PrivateRoutes 注册租户管理员的应用管理接口 (需要登录态与鉴权保护)
-func (h *Handler) PrivateRoutes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
 	g := server.Group("/api/idp/application")
-	g.POST("/create", h.Define("创建接入应用", "create").
-		Bind(ginx.BS[CreateApplicationReq](h.CreateApplication)),
+	g.POST("/create", ginx.BS[CreateApplicationReq](h.CreateApplication),
+		h.Define("创建接入应用", "create").Route(),
 	)
-	g.POST("/update", h.Define("更新接入应用", "update").
-		Bind(ginx.B[UpdateApplicationReq](h.UpdateApplication)),
+	g.POST("/update", ginx.B[UpdateApplicationReq](h.UpdateApplication),
+		h.Define("更新接入应用", "update").Route(),
 	)
-	g.POST("/reset_secret/:id", h.Define("重置应用密钥", "reset_secret").
-		Bind(ginx.W(h.ResetApplicationSecret)),
+	g.POST("/reset_secret/:id", ginx.W(h.ResetApplicationSecret),
+		h.Define("重置应用密钥", "reset_secret").Route(),
 	)
-	g.POST("/list", h.Define("接入应用列表", "list").
-		Bind(ginx.BS[ListApplicationReq](h.ListApplications)),
+	g.POST("/list", ginx.BS[ListApplicationReq](h.ListApplications),
+		h.Define("接入应用列表", "list").Route(),
 	)
-	g.DELETE("/delete/:id", h.Define("删除接入应用", "delete").
-		Bind(ginx.W(h.DeleteApplication)),
+	g.DELETE("/delete/:id", ginx.W(h.DeleteApplication),
+		h.Define("删除接入应用", "delete").Route(),
 	)
-	g.GET("/detail/:id", h.Define("接入应用详情", "detail").
-		Bind(ginx.W(h.GetApplicationDetail)),
+	g.GET("/detail/:id", ginx.W(h.GetApplicationDetail),
+		h.Define("接入应用详情", "detail").Route(),
 	)
 
 	samlGroup := server.Group("/api/idp/saml")
-	samlGroup.GET("/descriptor", h.Define("获取SAML接入描述符", "saml_descriptor").
-		Bind(ginx.W(h.SamlDescriptor)),
+	samlGroup.GET("/descriptor", ginx.W(h.SamlDescriptor),
+		h.Define("获取SAML接入描述符", "saml_descriptor").Route(),
 	)
-	samlGroup.POST("/certificate/rotate", h.Define("轮换SAML证书", "saml_rotate_cert").
-		Bind(ginx.B[RotateCertificateReq](h.SamlRotateCertificate)),
+	samlGroup.POST("/certificate/rotate", ginx.B[RotateCertificateReq](h.SamlRotateCertificate),
+		h.Define("轮换SAML证书", "saml_rotate_cert").Route(),
 	)
 }
 

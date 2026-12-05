@@ -71,22 +71,22 @@ func (h *Handler) PublicRoutes(server *gin.Engine) {
 	g.POST("/sync", ginx.B[capability.SyncRequest](h.Sync))
 }
 
-func (h *Handler) PrivateRoutes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
 	g := server.Group("/api/service")
-	g.POST("/list", h.Define("服务目录列表", "view").
-		Bind(ginx.B[ListServicesReq](h.ListServices)),
+	g.POST("/list", ginx.B[ListServicesReq](h.ListServices),
+		h.Define("服务目录列表", "view").Route(),
 	)
-	g.POST("/create", h.Define("注册外部服务", "add").
-		Bind(ginx.B[RegisterExternalServiceReq](h.RegisterExternalService)),
+	g.POST("/create", ginx.B[RegisterExternalServiceReq](h.RegisterExternalService),
+		h.Define("注册外部服务", "add").Route(),
 	)
-	g.POST("/update", h.Define("更新外部服务", "edit").
-		Bind(ginx.B[UpdateExternalServiceReq](h.UpdateExternalService)),
+	g.POST("/update", ginx.B[UpdateExternalServiceReq](h.UpdateExternalService),
+		h.Define("更新外部服务", "edit").Route(),
 	)
-	g.DELETE("/delete/:code", h.Define("删除外部服务", "delete").
-		Bind(ginx.W(h.DeleteExternalService)),
+	g.DELETE("/delete/:code", ginx.W(h.DeleteExternalService),
+		h.Define("删除外部服务", "delete").Route(),
 	)
-	g.POST("/token", h.Define("签发服务令牌", "generate_token").
-		Bind(ginx.B[GenerateTokenReq](h.GenerateToken)),
+	g.POST("/token", ginx.B[GenerateTokenReq](h.GenerateToken),
+		h.Define("签发服务令牌", "generate_token").Route(),
 	)
 }
 
@@ -229,6 +229,3 @@ func (h *Handler) Sync(ctx *ginx.Context, req capability.SyncRequest) (ginx.Resu
 		},
 	}, nil
 }
-
-
-

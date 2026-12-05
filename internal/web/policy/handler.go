@@ -39,60 +39,61 @@ func (h *Handler) PublicRoutes(server *gin.Engine) {
 	// 策略管理暂无公开接口
 }
 
-func (h *Handler) PrivateRoutes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
 	g := server.Group("/api/policy")
 
-	g.POST("/create", h.Define("创建策略", "add").
-		Needs(permission.Permission.Manifest).
-		Bind(ginx.B[CreatePolicyReq](h.CreatePolicy)),
+	g.POST("/create", ginx.B[CreatePolicyReq](h.CreatePolicy),
+		h.Define("创建策略", "add").
+			Needs(permission.Permission.Manifest).Route(),
 	)
-	g.POST("/update", h.Define("修改策略", "edit").
-		Needs(permission.Permission.Manifest, permission.Policy.Get).
-		Bind(ginx.B[UpdatePolicyReq](h.UpdatePolicy)),
+	g.POST("/update", ginx.B[UpdatePolicyReq](h.UpdatePolicy),
+		h.Define("修改策略", "edit").
+			Needs(permission.Permission.Manifest, permission.Policy.Get).Route(),
 	)
 
 	// 策略列表与详情属于不同细粒度权限
 	viewPolicy := h.Define("策略列表", "view")
-	g.POST("/list", viewPolicy.
-		Bind(ginx.B[ListPolicyReq](h.ListPolicies)),
+	g.POST("/list", ginx.B[ListPolicyReq](h.ListPolicies),
+		viewPolicy.Route(),
 	)
-	g.GET("/detail/:code", h.Define("策略详情", "get").
-		Bind(ginx.W(h.GetPolicyDetail)),
+	g.GET("/detail/:code", ginx.W(h.GetPolicyDetail),
+		h.Define("策略详情", "get").Route(),
 	)
 
 	// 策略解绑与批量绑定
-	g.POST("/detach", h.Define("解绑策略", "detach").
-		Bind(ginx.B[AttachPolicyReq](h.DetachPolicy)),
+	g.POST("/detach", ginx.B[AttachPolicyReq](h.DetachPolicy),
+		h.Define("解绑策略", "detach").Route(),
 	)
-	g.POST("/batch-attach", h.Define("批量绑定策略", "batch_attach").
-		Needs(permission.Policy.View, permission.Permission.SearchSubjects).
-		Bind(ginx.B[BatchAttachPolicyReq](h.BatchAttachPolicy)),
+	g.POST("/batch-attach", ginx.B[BatchAttachPolicyReq](h.BatchAttachPolicy),
+		h.Define("批量绑定策略", "batch_attach").
+			Needs(permission.Policy.View, permission.Permission.SearchSubjects).Route(),
 	)
-	g.POST("/batch-detach", h.Define("批量解绑策略", "batch_detach").
-		Bind(ginx.B[BatchDetachPolicyReq](h.BatchDetachPolicy)),
+	g.POST("/batch-detach", ginx.B[BatchDetachPolicyReq](h.BatchDetachPolicy),
+		h.Define("批量解绑策略", "batch_detach").Route(),
 	)
 
 	// 删除策略
-	g.DELETE("/delete/:code", h.Define("删除策略", "delete").
-		Bind(ginx.W(h.DeletePolicy)),
+	g.DELETE("/delete/:code", ginx.W(h.DeletePolicy),
+		h.Define("删除策略", "delete").Route(),
 	)
-	g.POST("/batch-delete", h.Define("批量删除策略", "batch_delete").
-		Bind(ginx.B[BatchDeletePolicyReq](h.BatchDeletePolicies)),
+	g.POST("/batch-delete", ginx.B[BatchDeletePolicyReq](h.BatchDeletePolicies),
+		h.Define("批量删除策略", "batch_delete").Route(),
 	)
 
 	// 查询特定用户的关联策略 (直接使用纯契约 model.User)
-	g.POST("/list/attached/user", h.For(model.User).Define("查询用户策略", "view_user_policies").
-		Bind(ginx.B[ListUserPoliciesReq](h.GetPoliciesByUserId)),
+	g.POST("/list/attached/user", ginx.B[ListUserPoliciesReq](h.GetPoliciesByUserId),
+		h.For(model.User).Define("查询用户策略", "view_user_policies").Route(),
 	)
 
 	// 查询特定角色的关联策略 (直接使用纯契约 model.Role)
-	g.POST("/list/attached/role", h.For(model.Role).Define("查询角色策略", "view_role_policies").
-		Bind(ginx.B[ListRolePoliciesReq](h.GetPoliciesByRoleCode)),
+	g.POST("/list/attached/role", ginx.B[ListRolePoliciesReq](h.GetPoliciesByRoleCode),
+		h.For(model.Role).Define("查询角色策略", "view_role_policies").Route(),
 	)
 
 	// 查询特定用户组的关联策略
-	g.POST("/list/attached/group", viewPolicy.
-		BindNamed("查询用户组策略", ginx.B[ListGroupPoliciesReq](h.GetPoliciesByGroupCode)),
+	g.POST("/list/attached/group", ginx.B[ListGroupPoliciesReq](h.GetPoliciesByGroupCode),
+		viewPolicy.
+			Route(capability.WithName("查询用户组策略")),
 	)
 }
 

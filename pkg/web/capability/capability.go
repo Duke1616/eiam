@@ -190,22 +190,21 @@ func (rb *RouteBinding) Name(name string) *RouteBinding {
 
 // Handle 装饰 Gin Handler，完成物理接口与权限元数据的最终绑定
 func (rb *RouteBinding) Handle(h gin.HandlerFunc) gin.HandlerFunc {
-	ptr := reflect.ValueOf(h).Pointer()
+	DefaultRuntime().Register(reflect.ValueOf(h).Pointer(), rb.resourceInfo())
+	return h
+}
 
+func (rb *RouteBinding) resourceInfo() ResourceInfo {
 	rb.cap.reg.store.mu.RLock()
-	noAudit := rb.noAudit || rb.cap.perm.NoAudit
-	info := ResourceInfo{
+	defer rb.cap.reg.store.mu.RUnlock()
+	return ResourceInfo{
 		Service:          rb.cap.perm.Service,
 		Name:             rb.apiName,
 		Code:             rb.cap.perm.Code,
 		Needs:            slices.Clone(rb.cap.perm.Needs),
 		Group:            rb.cap.perm.Group,
-		NoAudit:          noAudit,
+		NoAudit:          rb.noAudit || rb.cap.perm.NoAudit,
 		AllowCrossTenant: rb.allowCrossTenant,
 		FilterProfile:    rb.filterProfile,
 	}
-	rb.cap.reg.store.mu.RUnlock()
-
-	DefaultRuntime().Register(ptr, info)
-	return h
 }

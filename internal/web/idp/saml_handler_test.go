@@ -12,6 +12,7 @@ import (
 	idpmocks "github.com/Duke1616/eiam/internal/service/idp/mocks"
 	samlsvc "github.com/Duke1616/eiam/internal/service/idp/saml"
 	samlmocks "github.com/Duke1616/eiam/internal/service/idp/saml/mocks"
+	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/crewjam/saml"
 	"github.com/ecodeclub/ginx/session"
 	"github.com/gin-gonic/gin"
@@ -54,7 +55,9 @@ func (s *SamlHandlerTestSuite) SetupTest() {
 
 	hdl := NewHandler(s.appSvc, nil, nil, s.samlSvc)
 	hdl.PublicRoutes(engine)
-	hdl.PrivateRoutes(engine)
+	routes := capability.NewRouteRegistry(engine)
+	hdl.PrivateRoutes(routes.Group(""))
+	routes.Seal()
 	s.server = engine
 }
 

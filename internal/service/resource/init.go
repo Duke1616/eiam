@@ -11,7 +11,6 @@ import (
 	"github.com/Duke1616/eiam/pkg/sorter"
 	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/Duke1616/eiam/pkg/web/capability/syncer"
-	"github.com/gin-gonic/gin"
 	"github.com/gotomicro/ego/core/elog"
 	"gopkg.in/yaml.v3"
 )
@@ -20,7 +19,7 @@ import (
 // 支持“本地自发现”与“远端 SDK 协议上报”两种归一化的对等发现逻辑。
 type IInitializer interface {
 	// SyncDiscoveryAPIs 为 EIAM 本地服务提供基于 SDK Collector 的自发现支持 (SDK 模式)
-	SyncDiscoveryAPIs(ctx context.Context, providers []capability.PermissionProvider, router *gin.Engine) error
+	SyncDiscoveryAPIs(ctx context.Context, providers []capability.PermissionProvider, routes *capability.RouteRegistry) error
 
 	// SyncSDKDiscovery 处理符合标准 SDK 协议定义的资产同步请求 (SDK 模式)
 	SyncSDKDiscovery(ctx context.Context, req capability.SyncRequest) error
@@ -51,10 +50,10 @@ func NewResourceInitializer(engine ingestion.Engine, registry capability.Registr
 }
 
 // SyncDiscoveryAPIs 为 EIAM 本地服务提供基于 SDK Collector 的自发现支持 (SDK 模式)
-func (i *Initializer) SyncDiscoveryAPIs(ctx context.Context, providers []capability.PermissionProvider, router *gin.Engine) error {
+func (i *Initializer) SyncDiscoveryAPIs(ctx context.Context, providers []capability.PermissionProvider, routes *capability.RouteRegistry) error {
 	return syncer.New(i.registry,
 		capability.WithPermissions(providers...),
-		capability.WithRouter(router),
+		capability.WithRouteRegistry(routes),
 	).Sync(ctx)
 }
 

@@ -16,7 +16,6 @@ import (
 	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/ecodeclub/ginx"
 	"github.com/ecodeclub/ginx/session"
-	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
 )
 
@@ -36,67 +35,67 @@ func NewHandler(svc rolesvc.IRoleService, permSvc permissionsvc.IPermissionServi
 	}
 }
 
-func (h *Handler) PrivateRoutes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
 	g := server.Group("/api/role")
 
 	// 角色管理 (CRUD)
-	g.POST("/create", h.Define("创建角色", "add").
-		Bind(ginx.B[CreateRoleRequest](h.Create)),
+	g.POST("/create", ginx.B[CreateRoleRequest](h.Create),
+		h.Define("创建角色", "add").Route(),
 	)
-	g.POST("/update", h.Define("修改角色", "edit").
-		Needs(permission.Role.Get).
-		Bind(ginx.B[UpdateRoleRequest](h.Update)),
+	g.POST("/update", ginx.B[UpdateRoleRequest](h.Update),
+		h.Define("修改角色", "edit").
+			Needs(permission.Role.Get).Route(),
 	)
 
 	// 角色列表与详情属于不同细粒度权限
-	g.POST("/list", h.Define("角色列表", "view").
-		Bind(ginx.B[ListRoleRequest](h.List)),
+	g.POST("/list", ginx.B[ListRoleRequest](h.List),
+		h.Define("角色列表", "view").Route(),
 	)
-	g.GET("/detail/:code", h.Define("角色详情", "get").
-		Bind(ginx.W(h.Detail)),
+	g.GET("/detail/:code", ginx.W(h.Detail),
+		h.Define("角色详情", "get").Route(),
 	)
 
-	g.DELETE("/delete/:id", h.Define("删除角色", "delete").
-		Bind(ginx.W(h.Delete)),
+	g.DELETE("/delete/:id", ginx.W(h.Delete),
+		h.Define("删除角色", "delete").Route(),
 	)
-	g.POST("/batch_delete", h.Define("批量删除角色", "batch_delete").
-		Bind(ginx.B[BatchDeleteReq](h.BatchDelete)),
+	g.POST("/batch_delete", ginx.B[BatchDeleteReq](h.BatchDelete),
+		h.Define("批量删除角色", "batch_delete").Route(),
 	)
 
 	// 角色关系授权 (Relation)
-	g.POST("/batch_assign", h.Define("批量分配角色", "batch_assign").
-		Needs(permission.Role.View, permission.User.View).
-		Bind(ginx.B[BatchAssignRoleRequest](h.BatchAssignRole)),
+	g.POST("/batch_assign", ginx.B[BatchAssignRoleRequest](h.BatchAssignRole),
+		h.Define("批量分配角色", "batch_assign").
+			Needs(permission.Role.View, permission.User.View).Route(),
 	)
-	g.POST("/batch_unassign", h.Define("批量移除角色", "batch_unassign").
-		Bind(ginx.B[BatchUnassignRoleRequest](h.BatchUnassignRole)),
+	g.POST("/batch_unassign", ginx.B[BatchUnassignRoleRequest](h.BatchUnassignRole),
+		h.Define("批量移除角色", "batch_unassign").Route(),
 	)
-	g.POST("/unassign", h.Define("移除角色分配", "unassign").
-		Bind(ginx.B[UnassignRoleRequest](h.UnassignRole)),
+	g.POST("/unassign", ginx.B[UnassignRoleRequest](h.UnassignRole),
+		h.Define("移除角色分配", "unassign").Route(),
 	)
 
-	g.POST("/analysis/inline", h.Define("分析内联策略", "analysis").
-		Bind(ginx.B[RoleAnalysisReq](h.AnalyzeInlinePolicies)),
+	g.POST("/analysis/inline", ginx.B[RoleAnalysisReq](h.AnalyzeInlinePolicies),
+		h.Define("分析内联策略", "analysis").Route(),
 	)
-	g.POST("/add_parent", h.Define("添加父角色", "add_parent").
-		Needs(permission.Role.View).
-		Bind(ginx.B[RoleInheritanceReq](h.AddParentRole)),
+	g.POST("/add_parent", ginx.B[RoleInheritanceReq](h.AddParentRole),
+		h.Define("添加父角色", "add_parent").
+			Needs(permission.Role.View).Route(),
 	)
-	g.POST("/remove_parent", h.Define("移除父角色", "remove_parent").
-		Bind(ginx.B[RoleInheritanceReq](h.RemoveParentRole)),
+	g.POST("/remove_parent", ginx.B[RoleInheritanceReq](h.RemoveParentRole),
+		h.Define("移除父角色", "remove_parent").Route(),
 	)
-	g.POST("/parents", h.Define("获取父角色", "view_parents").
-		Bind(ginx.B[GetParentRolesReq](h.GetParentRoles)),
+	g.POST("/parents", ginx.B[GetParentRolesReq](h.GetParentRoles),
+		h.Define("获取父角色", "view_parents").Route(),
 	)
 
 	// 查询当前用户的角色 (供 User Context 使用)
-	g.GET("/mine", h.Define("查看个人角色", "view_mine").
-		Bind(ginx.BS[any](h.GetMyRoles)),
+	g.GET("/mine", ginx.BS[any](h.GetMyRoles),
+		h.Define("查看个人角色", "view_mine").Route(),
 	)
 
 	// 跨领域：查询特定用户的关联角色 (直接使用纯契约 model.User)
-	g.POST("/list/attached/user", h.For(model.User).Define("查询用户角色", "view_user_roles").
-		Bind(ginx.B[ListUserRolesRequest](h.GetRolesByUserId)),
+	g.POST("/list/attached/user", ginx.B[ListUserRolesRequest](h.GetRolesByUserId),
+		h.For(model.User).Define("查询用户角色", "view_user_roles").Route(),
 	)
 }
 

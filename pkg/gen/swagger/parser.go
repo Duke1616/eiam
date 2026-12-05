@@ -109,7 +109,7 @@ func parseGroupAssignment(assign *ast.AssignStmt) (string, string, bool) {
 		return "", "", false
 	}
 	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || sel.Sel.Name != "Group" || len(call.Args) == 0 {
+	if !ok || (sel.Sel.Name != "Group" && sel.Sel.Name != "ProtectedGroup") || len(call.Args) == 0 {
 		return "", "", false
 	}
 
@@ -141,6 +141,15 @@ func parseRouteStatement(stmt *ast.ExprStmt, groupVars map[string]string, defaul
 	basePath := groupVars[receiverIdent.Name]
 	fullPath := cleanPath(basePath + subPath)
 
+	if len(call.Args) == 3 {
+		if binding, ok := call.Args[2].(*ast.CallExpr); ok {
+			if selector, ok := binding.Fun.(*ast.SelectorExpr); ok && selector.Sel.Name == "Route" {
+				ep := parseEndpointChain(binding, method, fullPath, defaultTag)
+				ep.ReqType = extractReqType(call.Args[1])
+				return ep, ep.Path != ""
+			}
+		}
+	}
 	ep := parseEndpointChain(call.Args[1], method, fullPath, defaultTag)
 	return ep, ep.Path != ""
 }

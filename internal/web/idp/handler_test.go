@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Duke1616/eiam/internal/domain"
+	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
 )
@@ -22,7 +23,9 @@ func TestHandler_RouteRegistration(t *testing.T) {
 	hdl.PublicRoutes(server)
 
 	// 测试私有路由注册不 panic
-	hdl.PrivateRoutes(server)
+	routesRegistry := capability.NewRouteRegistry(server)
+	hdl.PrivateRoutes(routesRegistry.Group(""))
+	routesRegistry.Seal()
 
 	routes := server.Routes()
 	assert.NotEmpty(t, routes)

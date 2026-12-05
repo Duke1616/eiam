@@ -39,73 +39,73 @@ func NewHandler(svc tenant.ITenantService, permSvc permsvc.IPermissionService) *
 
 func (h *Handler) PublicRoutes(server *gin.Engine) {}
 
-func (h *Handler) IdentityRoutes(server *gin.Engine) {
+func (h *Handler) IdentityRoutes(server *capability.RouteRegistry) {
 	g := server.Group("/api/tenant")
 
 	// 基础身份能力：查询我隶属的租户列表 (免权限同步，自动注入会话)
-	g.GET("/list/mine", h.Define("查询我的租户列表", "view_mine").
-		Scope(capability.ScopeTenant).NoSync().
-		Bind(ginx.S(h.ListMyTenants)),
+	g.GET("/list/mine", ginx.S(h.ListMyTenants),
+		h.Define("查询我的租户列表", "view_mine").
+			Scope(capability.ScopeTenant).NoSync().Route(),
 	)
 
 	// 核心会话能力：租户工作空间上下文动态切换 (使用 ginx.BS 自动绑定请求体与会话)
 	// 租户切换仅为会话视角路由，不产生业务数据变更，声明 NoAudit 且不记认证审计，保持审计流水纯净
-	g.POST("/switch", h.Define("切换租户空间", "switch").
-		Scope(capability.ScopeTenant).NoSync().NoAudit().
-		Route(capability.WithCrossTenant()).
-		Handle(ginx.BS[SwitchTenantReq](h.SwitchTenant)),
+	g.POST("/switch", ginx.BS[SwitchTenantReq](h.SwitchTenant),
+		h.Define("切换租户空间", "switch").
+			Scope(capability.ScopeTenant).NoSync().NoAudit().
+			Route(capability.WithCrossTenant()),
 	)
 }
 
-func (h *Handler) PrivateRoutes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
 	g := server.Group("/api/tenant")
 
 	// 1. 租户生命周期管理 (系统级治理)
-	g.POST("/create", h.Define("创建租户空间", "add").
-		Bind(ginx.BS[CreateTenantReq](h.CreateTenant)),
+	g.POST("/create", ginx.BS[CreateTenantReq](h.CreateTenant),
+		h.Define("创建租户空间", "add").Route(),
 	)
-	g.POST("/list", h.Define("全量租户列表", "view").
-		Bind(ginx.B[ListTenantReq](h.ListTenants)),
+	g.POST("/list", ginx.B[ListTenantReq](h.ListTenants),
+		h.Define("全量租户列表", "view").Route(),
 	)
-	g.POST("/list/by-ids", h.Define("批量查询租户", "view_by_ids").
-		Bind(ginx.B[ListTenantsByIDsReq](h.ListTenantsByIDs)),
+	g.POST("/list/by-ids", ginx.B[ListTenantsByIDsReq](h.ListTenantsByIDs),
+		h.Define("批量查询租户", "view_by_ids").Route(),
 	)
-	g.POST("/update", h.Define("修改租户信息", "edit").
-		Needs(permission.Tenant.Get).
-		Bind(ginx.B[UpdateTenantReq](h.UpdateTenant)),
+	g.POST("/update", ginx.B[UpdateTenantReq](h.UpdateTenant),
+		h.Define("修改租户信息", "edit").
+			Needs(permission.Tenant.Get).Route(),
 	)
-	g.DELETE("/delete/:id", h.Define("删除租户空间", "delete").
-		Bind(ginx.W(h.DeleteTenant)),
+	g.DELETE("/delete/:id", ginx.W(h.DeleteTenant),
+		h.Define("删除租户空间", "delete").Route(),
 	)
-	g.POST("/batch_delete", h.Define("批量删除租户", "batch_delete").
-		Bind(ginx.B[BatchDeleteTenantReq](h.BatchDeleteTenants)),
+	g.POST("/batch_delete", ginx.B[BatchDeleteTenantReq](h.BatchDeleteTenants),
+		h.Define("批量删除租户", "batch_delete").Route(),
 	)
-	g.GET("/detail/:id", h.Define("查看租户详情", "get").
-		Bind(ginx.W(h.Detail)),
+	g.GET("/detail/:id", ginx.W(h.Detail),
+		h.Define("查看租户详情", "get").Route(),
 	)
 
 	// 2. 租户成员与关联治理 (使用 BTO / BSTO 原语自动注入跨租户覆写支持)
-	g.POST("/members", h.Define("查看租户成员", "view_members").
-		Scope(capability.ScopeTenant).
-		Bind(middleware.BTO[ListMembersReq](h.ListMembers)),
+	g.POST("/members", middleware.BTO[ListMembersReq](h.ListMembers),
+		h.Define("查看租户成员", "view_members").
+			Scope(capability.ScopeTenant).Route(),
 	)
-	g.POST("/assign", h.Define("分配租户成员", "assign").
-		Needs(permission.User.View).
-		Bind(middleware.BTO[AssignUserReq](h.AssignUser)),
+	g.POST("/assign", middleware.BTO[AssignUserReq](h.AssignUser),
+		h.Define("分配租户成员", "assign").
+			Needs(permission.User.View).Route(),
 	)
-	g.POST("/unassign", h.Define("移除租户成员", "unassign").
-		Bind(middleware.BSTO[RemoveMemberReq](h.RemoveMember)),
+	g.POST("/unassign", middleware.BSTO[RemoveMemberReq](h.RemoveMember),
+		h.Define("移除租户成员", "unassign").Route(),
 	)
-	g.POST("/batch_assign", h.Define("批量分配租户成员", "batch_assign").
-		Needs(permission.User.View).
-		Bind(middleware.BTO[BatchAssignTenantsReq](h.BatchAssignTenants)),
+	g.POST("/batch_assign", middleware.BTO[BatchAssignTenantsReq](h.BatchAssignTenants),
+		h.Define("批量分配租户成员", "batch_assign").
+			Needs(permission.User.View).Route(),
 	)
-	g.POST("/batch_unassign", h.Define("批量移除租户成员", "batch_unassign").
-		Bind(middleware.BSTO[BatchUnassignTenantsReq](h.BatchUnassignTenants)),
+	g.POST("/batch_unassign", middleware.BSTO[BatchUnassignTenantsReq](h.BatchUnassignTenants),
+		h.Define("批量移除租户成员", "batch_unassign").Route(),
 	)
-	g.POST("/list/attached/user", h.For(model.User).Define("查询用户所属租户", "view_user_tenants").
-		Scope(capability.ScopeTenant).
-		Bind(middleware.BSTO[ListUserTenantsReq](h.GetTenantsByUserId)),
+	g.POST("/list/attached/user", middleware.BSTO[ListUserTenantsReq](h.GetTenantsByUserId),
+		h.For(model.User).Define("查询用户所属租户", "view_user_tenants").
+			Scope(capability.ScopeTenant).Route(),
 	)
 }
 

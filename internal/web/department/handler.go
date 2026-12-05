@@ -8,7 +8,6 @@ import (
 	"github.com/Duke1616/eiam/pkg/contract/permission"
 	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/ecodeclub/ginx"
-	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
 )
 
@@ -24,34 +23,34 @@ func NewHandler(svc depts_vc.IDepartmentService) *Handler {
 	}
 }
 
-func (h *Handler) PrivateRoutes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
 	g := server.Group("/api/department")
 
-	g.POST("/create", h.Define("创建部门", "add").
-		Bind(ginx.B[CreateDeptRequest](h.Create)),
+	g.POST("/create", ginx.B[CreateDeptRequest](h.Create),
+		h.Define("创建部门", "add").Route(),
 	)
-	g.POST("/update", h.Define("修改部门", "edit").
-		Needs(permission.Department.Get).
-		Bind(ginx.B[UpdateDeptRequest](h.Update)),
+	g.POST("/update", ginx.B[UpdateDeptRequest](h.Update),
+		h.Define("修改部门", "edit").
+			Needs(permission.Department.Get).Route(),
 	)
-	g.DELETE("/delete/:id", h.Define("删除部门", "delete").
-		Bind(ginx.W(h.Delete)),
+	g.DELETE("/delete/:id", ginx.W(h.Delete),
+		h.Define("删除部门", "delete").Route(),
 	)
-	g.GET("/list", h.Define("部门树", "view").
-		Bind(ginx.W(h.List)),
+	g.GET("/list", ginx.W(h.List),
+		h.Define("部门树", "view").Route(),
 	)
-	g.GET("/detail/:id", h.Define("部门详情", "get").
-		Bind(ginx.W(h.Detail)),
+	g.GET("/detail/:id", ginx.W(h.Detail),
+		h.Define("部门详情", "get").Route(),
 	)
-	g.POST("/assign", h.Define("分配部门成员", "assign").
-		Needs(permission.User.View).
-		Bind(ginx.B[AssignUsersRequest](h.AssignUsers)),
+	g.POST("/assign", ginx.B[AssignUsersRequest](h.AssignUsers),
+		h.Define("分配部门成员", "assign").
+			Needs(permission.User.View).Route(),
 	)
-	g.POST("/remove", h.Define("移除部门成员", "remove").
-		Bind(ginx.B[RemoveUsersRequest](h.RemoveUsers)),
+	g.POST("/remove", ginx.B[RemoveUsersRequest](h.RemoveUsers),
+		h.Define("移除部门成员", "remove").Route(),
 	)
-	g.POST("/members", h.Define("部门成员列表", "members").
-		Bind(ginx.B[ListMembersRequest](h.ListMembers)),
+	g.POST("/members", ginx.B[ListMembersRequest](h.ListMembers),
+		h.Define("部门成员列表", "members").Route(),
 	)
 }
 

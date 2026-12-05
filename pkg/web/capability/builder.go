@@ -91,3 +91,8 @@ func (b *Builder) Module(module string) *Builder {
 func (b *Builder) Handle(h gin.HandlerFunc) gin.HandlerFunc {
 	return b.rb.Handle(h)
 }
+
+// Route 将历史构建器的声明用于显式路由注册。
+func (b *Builder) Route() *RouteBinding {
+	return b.rb
+}

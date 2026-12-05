@@ -225,5 +225,6 @@ docker run -d --name eiam \
 
 ## 相关文档
 
+- [路由能力绑定与 SDK 迁移](docs/capability-routes.md)
 - [PBAC 策略与数据范围约束 (AccessScope)](docs/pbac-data-filter.md)
 - [全平台权限矩阵大盘蓝图](docs/permissions.md)

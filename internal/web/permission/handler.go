@@ -49,29 +49,29 @@ func (h *Handler) IdentityRoutes(server *gin.Engine) {
 	g.GET("/menus", ginx.S(h.GetAuthorizedMenus))
 }
 
-func (h *Handler) PrivateRoutes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
 	g := server.Group("/api/permission")
 
 	// 元数据管理：查询权限资产清单
-	g.GET("/manifest", h.Define("权限资产清单", "manifest").
-		Needs(permcontract.Permission.MenusByUrns).
-		Bind(ginx.W(h.GetPermissionManifest)),
+	g.GET("/manifest", ginx.W(h.GetPermissionManifest),
+		h.Define("权限资产清单", "manifest").
+			Needs(permcontract.Permission.MenusByUrns).Route(),
 	)
 
 	// 授权治理：查询全量授权关系列表
-	g.POST("/authorizations", h.Define("授权治理列表", "view_authorizations").
-		Bind(ginx.B[AuthorizationQueryReq](h.ListAuthorizations)),
+	g.POST("/authorizations", ginx.B[AuthorizationQueryReq](h.ListAuthorizations),
+		h.Define("授权治理列表", "view_authorizations").Route(),
 	)
 
 	// 授权治理：查询可授权主体 (用户/角色)
-	g.POST("/subjects/search", h.Define("搜索授权主体", "search_subjects").
-		Bind(ginx.B[SearchSubjectsReq](h.SearchSubjects)),
+	g.POST("/subjects/search", ginx.B[SearchSubjectsReq](h.SearchSubjects),
+		h.Define("搜索授权主体", "search_subjects").Route(),
 	)
 
 	// 批量根据 URN 查询菜单详情
-	g.POST("/menus/by_urns", h.Define("批量根据 URN 查询菜单详情", "menus_by_urns").
-		NoSync().
-		Bind(ginx.B[QueryMenusByURNsReq](h.ListMenusByURNs)),
+	g.POST("/menus/by_urns", ginx.B[QueryMenusByURNsReq](h.ListMenusByURNs),
+		h.Define("批量根据 URN 查询菜单详情", "menus_by_urns").
+			NoSync().Route(),
 	)
 }
 

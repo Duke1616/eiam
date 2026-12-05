@@ -159,7 +159,7 @@ func InitApp() (*App, error) {
 	iSamlService := saml.NewSamlService(iCertificateManager, iClaimsResolver, iApplicationRepository)
 	idpHandler := idp2.NewHandler(idpIService, iOidcService, iCasService, iSamlService)
 	tenancyBuilder := middleware.NewTenancyBuilder(provider)
-	component := InitGinWebServer(provider, listener, v, handler, policyHandler, tenantHandler, permissionHandler, roleHandler, departmentHandler, groupHandler, identity_sourceHandler, invitationHandler, discoveryHandler, auditHandler, idpHandler, tenancyBuilder, iPermissionService, iAuditProducer)
+	webServer := InitGinWebServer(provider, listener, v, handler, policyHandler, tenantHandler, permissionHandler, roleHandler, departmentHandler, groupHandler, identity_sourceHandler, invitationHandler, discoveryHandler, auditHandler, idpHandler, tenancyBuilder, iPermissionService, iAuditProducer)
 	registry := InitRegistry(clientv3Client)
 	userServiceServer := grpc.NewUserServer(iUserService, iPermissionService)
 	tenantServiceServer := grpc.NewTenantServiceServer(iTenantKeyService)
@@ -173,7 +173,7 @@ func InitApp() (*App, error) {
 	consumer := audit.NewConsumer(cmdable, iAuditRepository)
 	v4 := InitTasks(worker, consumer)
 	app := &App{
-		Web:       component,
+		Web:       webServer,
 		Server:    server,
 		Init:      iInitializer,
 		Providers: v3,

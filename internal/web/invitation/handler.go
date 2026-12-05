@@ -40,29 +40,29 @@ func (h *Handler) IdentityRoutes(server *gin.Engine) {
 	g.POST("/accept", ginx.B[AcceptInvitationReq](h.AcceptInvitation))
 }
 
-func (h *Handler) PrivateRoutes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
 	g := server.Group("/api/invitation")
 
-	g.POST("/create", h.Define("创建邀请", "add").
-		Needs(permission.Role.View).
-		Bind(middleware.BTO[CreateInvitationReq](h.CreateInvitation)),
+	g.POST("/create", middleware.BTO[CreateInvitationReq](h.CreateInvitation),
+		h.Define("创建邀请", "add").
+			Needs(permission.Role.View).Route(),
 	)
-	g.POST("/list", h.Define("邀请列表", "view").
-		Bind(middleware.BTO[Page](h.ListInvitations)),
+	g.POST("/list", middleware.BTO[Page](h.ListInvitations),
+		h.Define("邀请列表", "view").Route(),
 	)
-	g.DELETE("/revoke/:code", h.Define("撤回邀请", "delete").
-		Bind(ginx.W(h.RevokeInvitation)),
+	g.DELETE("/revoke/:code", ginx.W(h.RevokeInvitation),
+		h.Define("撤回邀请", "delete").Route(),
 	)
-	g.POST("/batch_revoke", h.Define("批量撤回邀请", "batch_delete").
-		Bind(ginx.B[BatchRevokeInvitationReq](h.BatchRevoke)),
+	g.POST("/batch_revoke", ginx.B[BatchRevokeInvitationReq](h.BatchRevoke),
+		h.Define("批量撤回邀请", "batch_delete").Route(),
 	)
 
 	// 申请管理
-	g.POST("/requests", h.Define("申请列表", "view_requests").
-		Bind(middleware.BTO[Page](h.ListJoinRequests)),
+	g.POST("/requests", middleware.BTO[Page](h.ListJoinRequests),
+		h.Define("申请列表", "view_requests").Route(),
 	)
-	g.POST("/requests/handle", h.Define("处理申请", "handle_request").
-		Bind(ginx.B[HandleJoinRequestReq](h.HandleJoinRequest)),
+	g.POST("/requests/handle", ginx.B[HandleJoinRequestReq](h.HandleJoinRequest),
+		h.Define("处理申请", "handle_request").Route(),
 	)
 }
 

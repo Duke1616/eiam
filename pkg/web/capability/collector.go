@@ -14,6 +14,7 @@ type Collector struct {
 	providers     []PermissionProvider
 	menuProviders []MenuProvider
 	engine        *gin.Engine
+	routes        *RouteRegistry
 	service       string
 	source        string
 	apiPathPrefix string
@@ -35,6 +36,14 @@ func WithMenus(m ...MenuProvider) SyncOption {
 
 func WithRouter(engine *gin.Engine) SyncOption {
 	return func(c *Collector) { c.engine = engine }
+}
+
+// WithRouteRegistry 使用显式路由绑定作为唯一的 API 元数据来源。
+func WithRouteRegistry(routes *RouteRegistry) SyncOption {
+	if routes == nil {
+		panic("资产同步需要能力路由注册表")
+	}
+	return func(c *Collector) { c.routes = routes }
 }
 
 func WithService(name string) SyncOption {
@@ -107,16 +116,28 @@ func (c *Collector) collectPermissions() []Permission {
 }
 
 func (c *Collector) collectAPIs() []ResourceInfo {
-	if c.engine == nil {
+	engine := c.engine
+	var lookup func(gin.RouteInfo) (ResourceInfo, bool)
+	switch {
+	case c.routes != nil:
+		if !c.routes.sealed {
+			panic("同步前必须封存能力路由注册表")
+		}
+		engine = c.routes.engine
+		lookup = func(route gin.RouteInfo) (ResourceInfo, bool) {
+			return c.routes.Lookup(route.Method, route.Path)
+		}
+	case engine != nil:
+		runtime := DefaultRuntime()
+		lookup = func(route gin.RouteInfo) (ResourceInfo, bool) {
+			return runtime.Get(reflect.ValueOf(route.HandlerFunc).Pointer())
+		}
+	default:
 		return nil
 	}
 
-	runtime := DefaultRuntime()
-
-	// 过滤并映射已注册 Capability 的路由端点
-	return lo.FilterMap(c.engine.Routes(), func(route gin.RouteInfo, _ int) (ResourceInfo, bool) {
-		ptr := reflect.ValueOf(route.HandlerFunc).Pointer()
-		info, ok := runtime.Get(ptr)
+	return lo.FilterMap(engine.Routes(), func(route gin.RouteInfo, _ int) (ResourceInfo, bool) {
+		info, ok := lookup(route)
 		if !ok {
 			return ResourceInfo{}, false
 		}

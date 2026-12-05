@@ -197,10 +197,27 @@ func (s *SDK) CheckLogin() gin.HandlerFunc {
 // 2. 极致性能：业务执行完毕推入本地无锁环形队列 (< 50ns)，响应延迟增加 0ms
 // 3. 容灾隔离：审计队列满或网络波动时执行 Fail-Safe 丢弃保护，绝对不阻断业务接口返回
 func (s *SDK) CheckPolicy() gin.HandlerFunc {
+	return s.checkPolicy(func(ctx *gin.Context) (capability.ResourceInfo, bool) {
+		return capability.GetResourceInfo(reflect.ValueOf(ctx.Handler()).Pointer())
+	}, false)
+}
+
+// CheckPolicyWithRoutes 对受控路由使用封存后的能力注册表，通常挂在 ProtectedGroup。
+func (s *SDK) CheckPolicyWithRoutes(routes *capability.RouteRegistry) gin.HandlerFunc {
+	if routes == nil {
+		panic("鉴权中间件需要能力路由注册表")
+	}
+	return s.checkPolicy(routes.LookupRequest, true)
+}
+
+func (s *SDK) checkPolicy(lookup func(*gin.Context) (capability.ResourceInfo, bool), requireBinding bool) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
-		ptr := reflect.ValueOf(ctx.Handler()).Pointer()
-		info, ok := capability.GetResourceInfo(ptr)
+		info, ok := lookup(ctx)
 		if !ok {
+			if requireBinding && ctx.FullPath() != "" {
+				ctx.AbortWithStatus(http.StatusForbidden)
+				return
+			}
 			// 未打标接口，默认仅需要登录校验 (由 session 中间件负责)，此处直接跳过鉴权
 			ctx.Next()
 			return

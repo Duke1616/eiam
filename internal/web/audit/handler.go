@@ -57,14 +57,14 @@ func (h *Handler) ReportBatchOperations(ctx *ginx.Context, req BatchOperationReq
 }
 
 // PrivateRoutes 注册审计管理私有路由
-func (h *Handler) PrivateRoutes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
 	g := server.Group("/api/audit")
 
-	g.POST("/auth/list", h.Define("查看认证审计", "view_auth").
-		Bind(ginx.B[ListAuthLogReq](h.ListAuthLogs)),
+	g.POST("/auth/list", ginx.B[ListAuthLogReq](h.ListAuthLogs),
+		h.Define("查看认证审计", "view_auth").Route(),
 	)
-	g.POST("/operation/list", h.Define("查看操作审计", "view_operation").
-		Bind(ginx.B[ListOperationLogReq](h.ListOperationLogs)),
+	g.POST("/operation/list", ginx.B[ListOperationLogReq](h.ListOperationLogs),
+		h.Define("查看操作审计", "view_operation").Route(),
 	)
 }
 

@@ -23,7 +23,7 @@ type TestReq struct {
 
 func (h *Handler) Routes(server *gin.Engine) {
 	g := server.Group("/api/demo")
-	g.POST("/test", h.Define("测试端点", "test").Bind(ginx.B[TestReq](h.Test)))
+	g.POST("/test", ginx.B[TestReq](h.Test), h.Define("测试端点", "test").Route())
 	g.GET("/info", h.Define("查看信息", "info").Bind(ginx.W(h.Info)))
 	g.DELETE("/delete/:id", h.Define("删除项目", "delete").Bind(ginx.W(h.Delete)))
 }

@@ -8,7 +8,6 @@ import (
 	"github.com/Duke1616/eiam/pkg/contract/permission"
 	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/ecodeclub/ginx"
-	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
 )
 
@@ -26,50 +25,50 @@ func NewHandler(svc group.IGroupService, roleSvc role.IRoleService) *Handler {
 	}
 }
 
-func (h *Handler) PrivateRoutes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
 	g := server.Group("/api/group")
 
-	g.POST("/create", h.Define("创建用户组", "add").
-		Bind(ginx.B[CreateGroupRequest](h.Create)),
+	g.POST("/create", ginx.B[CreateGroupRequest](h.Create),
+		h.Define("创建用户组", "add").Route(),
 	)
-	g.POST("/update", h.Define("修改用户组", "edit").
-		Needs(permission.Group.Get).
-		Bind(ginx.B[UpdateGroupRequest](h.Update)),
+	g.POST("/update", ginx.B[UpdateGroupRequest](h.Update),
+		h.Define("修改用户组", "edit").
+			Needs(permission.Group.Get).Route(),
 	)
-	g.DELETE("/delete/:id", h.Define("删除用户组", "delete").
-		Bind(ginx.W(h.Delete)),
+	g.DELETE("/delete/:id", ginx.W(h.Delete),
+		h.Define("删除用户组", "delete").Route(),
 	)
-	g.POST("/list", h.Define("用户组列表", "view").
-		Bind(ginx.B[ListGroupRequest](h.List)),
+	g.POST("/list", ginx.B[ListGroupRequest](h.List),
+		h.Define("用户组列表", "view").Route(),
 	)
-	g.GET("/detail/:code", h.Define("用户组详情", "get").
-		Bind(ginx.W(h.Detail)),
+	g.GET("/detail/:code", ginx.W(h.Detail),
+		h.Define("用户组详情", "get").Route(),
 	)
-	g.POST("/members/assign", h.Define("分配组成员", "assign_members").
-		Needs(permission.User.View, permission.Group.View).
-		Bind(ginx.B[AssignMembersRequest](h.AssignMembers)),
+	g.POST("/members/assign", ginx.B[AssignMembersRequest](h.AssignMembers),
+		h.Define("分配组成员", "assign_members").
+			Needs(permission.User.View, permission.Group.View).Route(),
 	)
-	g.POST("/members/remove", h.Define("移除组成员", "remove_members").
-		Bind(ginx.B[RemoveMembersRequest](h.RemoveMembers)),
+	g.POST("/members/remove", ginx.B[RemoveMembersRequest](h.RemoveMembers),
+		h.Define("移除组成员", "remove_members").Route(),
 	)
-	g.POST("/members", h.Define("组成员列表", "members").
-		Bind(ginx.B[ListMembersRequest](h.ListMembers)),
+	g.POST("/members", ginx.B[ListMembersRequest](h.ListMembers),
+		h.Define("组成员列表", "members").Route(),
 	)
-	g.POST("/list/attached/user", h.For(model.User).Define("查询用户所属分组", "view_user_groups").
-		Bind(ginx.B[ListAttachedUserGroupsRequest](h.ListAttachedUserGroups)),
+	g.POST("/list/attached/user", ginx.B[ListAttachedUserGroupsRequest](h.ListAttachedUserGroups),
+		h.For(model.User).Define("查询用户所属分组", "view_user_groups").Route(),
 	)
-	g.POST("/list/attached/role", h.For(model.Role).Define("查询角色关联分组", "view_role_groups").
-		Bind(ginx.B[ListAttachedRoleGroupsRequest](h.ListAttachedRoleGroups)),
+	g.POST("/list/attached/role", ginx.B[ListAttachedRoleGroupsRequest](h.ListAttachedRoleGroups),
+		h.For(model.Role).Define("查询角色关联分组", "view_role_groups").Route(),
 	)
-	g.POST("/role/assign", h.Define("用户组分配角色", "assign_role").
-		Needs(permission.Role.View, permission.Group.View).
-		Bind(ginx.B[AssignRoleRequest](h.AssignRole)),
+	g.POST("/role/assign", ginx.B[AssignRoleRequest](h.AssignRole),
+		h.Define("用户组分配角色", "assign_role").
+			Needs(permission.Role.View, permission.Group.View).Route(),
 	)
-	g.POST("/role/remove", h.Define("用户组解绑角色", "remove_role").
-		Bind(ginx.B[RemoveRoleRequest](h.RemoveRole)),
+	g.POST("/role/remove", ginx.B[RemoveRoleRequest](h.RemoveRole),
+		h.Define("用户组解绑角色", "remove_role").Route(),
 	)
-	g.GET("/roles/:code", h.Define("查看用户组角色", "roles").
-		Bind(ginx.W(h.ListRoles)),
+	g.GET("/roles/:code", ginx.W(h.ListRoles),
+		h.Define("查看用户组角色", "roles").Route(),
 	)
 }
 

@@ -15,6 +15,54 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestCheckPolicyWithRoutes(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	requests := make(chan checkPolicyReq, 3)
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req checkPolicyReq
+		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		requests <- req
+		_ = json.NewEncoder(w).Encode(apiResult[authorizeResult]{Data: authorizeResult{
+			Decision: pbac.Decision{Allowed: true},
+		}})
+	}))
+	defer remote.Close()
+	client := NewSDKWithURL(remote.URL)
+	defer client.Close()
+	engine := gin.New()
+	routes := capability.NewRouteRegistry(engine)
+	handler := func(ctx *gin.Context) { ctx.Status(http.StatusNoContent) }
+	engine.GET("/login-only", handler)
+	authorize := client.CheckPolicyWithRoutes(routes)
+	group := routes.ProtectedGroup("/tasks", authorize)
+	reg := capability.NewRegistry("task", "manager", "任务管理")
+	group.GET("/:id", handler, reg.Define("任务详情", "get").Route())
+	engine.GET("/undeclared", authorize, handler)
+	routes.Seal()
+
+	testCases := []struct {
+		path   string
+		status int
+	}{
+		{"/tasks/42", http.StatusNoContent},
+		{"/login-only", http.StatusNoContent},
+		{"/undeclared", http.StatusForbidden},
+		{"/missing", http.StatusNotFound},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.path, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			engine.ServeHTTP(response, httptest.NewRequest(http.MethodGet, tc.path, nil))
+			require.Equal(t, tc.status, response.Code)
+		})
+	}
+	require.Len(t, requests, 1)
+	assert.Equal(t, checkPolicyReq{Service: "task", Method: http.MethodGet, Path: "/tasks/:id"}, <-requests)
+}
+
 func TestResolvePolicyPath(t *testing.T) {
 	testCases := []struct {
 		name     string

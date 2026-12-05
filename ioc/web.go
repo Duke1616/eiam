@@ -19,6 +19,7 @@ import (
 	tenanthdl "github.com/Duke1616/eiam/internal/web/tenant"
 	"github.com/Duke1616/eiam/internal/web/user"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
+	"github.com/Duke1616/eiam/pkg/web/capability"
 	pkgmiddleware "github.com/Duke1616/eiam/pkg/web/middleware"
 	"github.com/ecodeclub/ginx/session"
 	"github.com/gin-gonic/gin"
@@ -27,6 +28,11 @@ import (
 	"github.com/spf13/viper"
 )
 
+type WebServer struct {
+	*egin.Component
+	Routes *capability.RouteRegistry
+}
+
 func InitGinWebServer(sp session.Provider, listener net.Listener, mdls []gin.HandlerFunc,
 	userHdl *user.Handler, policyHdl *policy.Handler,
 	tenantHdl *tenanthdl.Handler, permissionHdl *permissionhdl.Handler,
@@ -34,10 +40,11 @@ func InitGinWebServer(sp session.Provider, listener net.Listener, mdls []gin.Han
 	deptHdl *department.Handler, groupHdl *group.Handler,
 	identitySourceHdl *idhdl.Handler, invitationHdl *invitationhdl.Handler,
 	discoveryHdl *discovery.Handler, auditHdl *audithdl.Handler, idpHdl *idphdl.Handler, tenancyBuilder *pkgmiddleware.TenancyBuilder,
-	permSvc permission.IPermissionService, auditProd auditevt.IAuditProducer) *egin.Component {
+	permSvc permission.IPermissionService, auditProd auditevt.IAuditProducer) *WebServer {
 	session.SetDefaultProvider(sp)
 
 	server := egin.Load("server.egin").Build(egin.WithListener(listener))
+	routes := capability.NewRouteRegistry(server.Engine)
 	// 开启 ContextWithFallback：使 ctx.Context.Value() 自动 fallback 到 ctx.Request.Context().Value()
 	// 这样 ctxutil.GetTenantID(ctx.Context) 无需 ctx.Set 双通道注入即可正确读取
 	server.Engine.ContextWithFallback = true
@@ -68,32 +75,33 @@ func InitGinWebServer(sp session.Provider, listener net.Listener, mdls []gin.Han
 	server.Use(tenancyBuilder.Build())
 
 	// 2.2 统一操作与工作空间确立审计 (支持配置化动态控制审计动作与黑名单)
-	server.Use(middleware.Audit(auditProd, InitAuditMatcher(InitAuditConfig())))
+	server.Use(middleware.Audit(auditProd, InitAuditMatcher(InitAuditConfig()), routes))
 
 	// 3. 基础权限层：仅需登录即可访问的私有接口 (如获取菜单)
 	permissionHdl.IdentityRoutes(server.Engine)
-	userHdl.IdentityRoutes(server.Engine)
-	tenantHdl.IdentityRoutes(server.Engine)
+	userHdl.IdentityRoutes(routes)
+	tenantHdl.IdentityRoutes(routes)
 	invitationHdl.IdentityRoutes(server.Engine)
 
 	// 4. API 业务鉴权层：基于 RBAC/OPA 的细粒度权限校验
-	server.Use(middleware.CheckPermission(permSvc))
+	private := routes.ProtectedGroup("", middleware.CheckPermissionWithRoutes(permSvc, routes))
 
 	// 5. 注册业务私有路由 (必须通过 OPA 判定)
-	userHdl.PrivateRoutes(server.Engine)
-	policyHdl.PrivateRoutes(server.Engine)
-	tenantHdl.PrivateRoutes(server.Engine)
-	roleHdl.PrivateRoutes(server.Engine)
-	deptHdl.PrivateRoutes(server.Engine)
-	groupHdl.PrivateRoutes(server.Engine)
-	permissionHdl.PrivateRoutes(server.Engine)
-	identitySourceHdl.PrivateRoutes(server.Engine)
-	invitationHdl.PrivateRoutes(server.Engine)
-	discoveryHdl.PrivateRoutes(server.Engine)
-	auditHdl.PrivateRoutes(server.Engine)
-	idpHdl.PrivateRoutes(server.Engine)
+	userHdl.PrivateRoutes(private)
+	policyHdl.PrivateRoutes(private)
+	tenantHdl.PrivateRoutes(private)
+	roleHdl.PrivateRoutes(private)
+	deptHdl.PrivateRoutes(private)
+	groupHdl.PrivateRoutes(private)
+	permissionHdl.PrivateRoutes(private)
+	identitySourceHdl.PrivateRoutes(private)
+	invitationHdl.PrivateRoutes(private)
+	discoveryHdl.PrivateRoutes(private)
+	auditHdl.PrivateRoutes(private)
+	idpHdl.PrivateRoutes(private)
+	routes.Seal()
 
-	return server
+	return &WebServer{Component: server, Routes: routes}
 }
 
 func InitGinMiddlewares(cmd redis.Cmdable) []gin.HandlerFunc {

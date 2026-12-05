@@ -3,7 +3,6 @@ package middleware
 import (
 	"context"
 	"net/http"
-	"reflect"
 	"strings"
 	"sync/atomic"
 	"time"
@@ -176,6 +175,10 @@ func (b *AuditBuilder) WithRecorder(r IAuditRecorder) *AuditBuilder {
 
 // Build 生成无侵入轻量 Gin 拦截器 (100% 纯粹操作审计，杜绝任何业务特判)
 func (b *AuditBuilder) Build() gin.HandlerFunc {
+	return b.build(legacyResourceInfo)
+}
+
+func (b *AuditBuilder) build(lookup func(*gin.Context) (capability.ResourceInfo, bool)) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		path := ctx.Request.URL.Path
 
@@ -189,12 +192,12 @@ func (b *AuditBuilder) Build() gin.HandlerFunc {
 		ctx.Next()
 
 		// 检查能力元数据是否显式标记免操作审计 (如会话切换、内部探针)
-		ptr := reflect.ValueOf(ctx.Handler()).Pointer()
-		if info, ok := capability.GetResourceInfo(ptr); ok && info.NoAudit {
+		info, ok := lookup(ctx)
+		if ok && info.NoAudit {
 			return
 		}
 
-		log := extractOperationLog(ctx, startTime)
+		log := extractOperationLog(ctx, startTime, info, ok)
 		if b.matcher.IsIgnoredAction(log.Action) {
 			return
 		}
@@ -206,24 +209,30 @@ func (b *AuditBuilder) Build() gin.HandlerFunc {
 // Audit 全站统一安全审计切面便捷门面
 func Audit(producer auditevt.IAuditProducer, opts ...any) gin.HandlerFunc {
 	matcher := NewAuditMatcher(DefaultAuditConfig())
+	lookup := legacyResourceInfo
 	for _, opt := range opts {
 		switch v := opt.(type) {
 		case IAuditMatcher:
 			matcher = v
 		case AuditConfig:
 			matcher = NewAuditMatcher(v)
+		case *capability.RouteRegistry:
+			if v == nil {
+				panic("审计中间件需要能力路由注册表")
+			}
+			lookup = v.LookupRequest
 		}
 	}
-	return NewAuditBuilder(producer, matcher).Build()
+	return NewAuditBuilder(producer, matcher).build(lookup)
 }
 
 // ==========================================
 // 4. 纯函数上下文提取 (Context Extractors)
 // ==========================================
 
-func extractOperationLog(ctx *gin.Context, startTime time.Time) domain.OperationLog {
+func extractOperationLog(ctx *gin.Context, startTime time.Time, info capability.ResourceInfo, found bool) domain.OperationLog {
 	uid, tid, username := extractIdentity(ctx)
-	module, action, name, urn := matchCapability(ctx)
+	module, action, name, urn := matchCapability(ctx, info, found)
 	status, failReason := evaluateStatus(ctx)
 
 	return domain.OperationLog{
@@ -266,13 +275,11 @@ func extractIdentity(ctx *gin.Context) (uid int64, tid int64, username string) {
 	return
 }
 
-func matchCapability(ctx *gin.Context) (module, action, name, urn string) {
+func matchCapability(ctx *gin.Context, info capability.ResourceInfo, found bool) (module, action, name, urn string) {
 	method := ctx.Request.Method
 	path := ctx.Request.URL.Path
 
-	ptr := reflect.ValueOf(ctx.Handler()).Pointer()
-	info, ok := capability.GetResourceInfo(ptr)
-	if !ok {
+	if !found {
 		return "system", method, path, capability.BuildApiURN("iam", method, path)
 	}
 

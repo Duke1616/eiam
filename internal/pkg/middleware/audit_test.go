@@ -191,3 +191,28 @@ func TestAuditMiddleware_Exclusion(t *testing.T) {
 		})
 	}
 }
+
+func TestAuditUsesEndpointMetadata(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	engine := gin.New()
+	routes := capability.NewRouteRegistry(engine)
+	reg := capability.NewRegistry("iam", "audit_test", "审计测试")
+	recorder := &mockRecorder{}
+	builder := NewAuditBuilder(&mockProducer{}, NewAuditMatcher(DefaultAuditConfig())).WithRecorder(recorder)
+	engine.Use(builder.build(routes.LookupRequest))
+	group := routes.Group("/api/test")
+	shared := func(ctx *gin.Context) { ctx.Status(http.StatusNoContent) }
+	group.POST("/create/:id", shared, reg.Define("创建资源", "create").Route())
+	group.POST("/ping", shared, reg.Define("健康检查", "ping").NoAudit().Route())
+	routes.Seal()
+
+	for _, path := range []string{"/api/test/create/42", "/api/test/ping"} {
+		response := httptest.NewRecorder()
+		engine.ServeHTTP(response, httptest.NewRequest(http.MethodPost, path, nil))
+		require.Equal(t, http.StatusNoContent, response.Code)
+	}
+	records := recorder.Records()
+	require.Len(t, records, 1)
+	assert.Equal(t, "iam:audit_test:create", records[0].Action)
+	assert.Equal(t, "创建资源", records[0].ResourceName)
+}

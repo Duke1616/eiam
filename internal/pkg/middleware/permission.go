@@ -18,6 +18,21 @@ import (
 // CheckPermission 内部鉴权中间件
 // 用于 EIAM 自身服务的 API 权限校验
 func CheckPermission(svc permission.IPermissionService) gin.HandlerFunc {
+	return checkPermission(svc, legacyResourceInfo, false)
+}
+
+func CheckPermissionWithRoutes(svc permission.IPermissionService, routes *capability.RouteRegistry) gin.HandlerFunc {
+	if routes == nil {
+		panic("鉴权中间件需要能力路由注册表")
+	}
+	return checkPermission(svc, routes.LookupRequest, true)
+}
+
+func legacyResourceInfo(ctx *gin.Context) (capability.ResourceInfo, bool) {
+	return capability.GetResourceInfo(reflect.ValueOf(ctx.Handler()).Pointer())
+}
+
+func checkPermission(svc permission.IPermissionService, lookup func(*gin.Context) (capability.ResourceInfo, bool), requireBinding bool) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		// 1. 获取登录态
 		sess, err := session.Get(&gctx.Context{Context: ctx})
@@ -33,9 +48,12 @@ func CheckPermission(svc permission.IPermissionService) gin.HandlerFunc {
 		}
 
 		// 2. 识别当前请求对应的逻辑元数据
-		ptr := reflect.ValueOf(ctx.Handler()).Pointer()
-		info, ok := capability.GetResourceInfo(ptr)
+		info, ok := lookup(ctx)
 		if !ok {
+			if requireBinding && ctx.FullPath() != "" {
+				ctx.AbortWithStatus(http.StatusForbidden)
+				return
+			}
 			// 未通过 h.Capability 注册的私有路由，默认视为“仅需登录”即可访问 (如 /menus)
 			// 如果需要更严格的权限控制，可以在此处改为 Abort
 			ctx.Next()
