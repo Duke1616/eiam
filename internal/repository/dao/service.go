@@ -91,7 +91,11 @@ func (d *ServiceDAO) UpdateByCode(ctx context.Context, service Service) error {
 }
 
 func (d *ServiceDAO) DeleteByCode(ctx context.Context, code string) error {
-	return d.db.WithContext(ctx).Where("code = ?", code).Delete(&Service{}).Error
+	db := d.db
+	if tx, ok := ctx.Value(txKey{}).(*gorm.DB); ok {
+		db = tx
+	}
+	return db.WithContext(ctx).Where("code = ?", code).Delete(&Service{}).Error
 }
 
 func (d *ServiceDAO) ListAll(ctx context.Context) ([]Service, error) {

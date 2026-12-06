@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Duke1616/eiam/ioc"
+	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/spf13/cobra"
 )
 
@@ -39,7 +40,7 @@ func newGenCommand() *cobra.Command {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 
-			token, err := tokenSvc.GenerateToken(ctx, serviceName)
+			token, err := tokenSvc.GenerateToken(ctxutil.WithTenantID(ctx, ctxutil.SystemTenantID), serviceName)
 			if err != nil {
 				return fmt.Errorf("生成令牌失败: %w", err)
 			}

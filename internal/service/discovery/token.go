@@ -48,9 +48,6 @@ func (s *tokenService) GenerateToken(ctx context.Context, serviceName string) (s
 		return "", fmt.Errorf("微服务标识不能为空")
 	}
 
-	//  资产发现令牌归属于系统根租户
-	ctx = ctxutil.WithTenantID(ctx, ctxutil.SystemTenantID)
-
 	// 前置校验：服务 code 必须在服务目录中已登记
 	if _, err := s.serviceRepo.GetByCode(ctx, serviceName); err != nil {
 		return "", fmt.Errorf("微服务 [%s] 在服务目录中不存在，请先完成注册: %w", serviceName, err)
