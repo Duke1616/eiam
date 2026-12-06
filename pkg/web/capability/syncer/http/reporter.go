@@ -160,6 +160,20 @@ func (r *httpReporter) doReport(ctx context.Context, req capability.SyncRequest)
 		return fmt.Errorf("资产上报端点返回非正常状态码: %d", resp.StatusCode)
 	}
 
+	var result struct {
+		Code *int   `json:"code"`
+		Msg  string `json:"msg"`
+	}
+	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
+		return fmt.Errorf("解析资产上报响应失败: %w", err)
+	}
+	if result.Code == nil {
+		return fmt.Errorf("资产上报响应缺少业务状态码")
+	}
+	if *result.Code != 0 {
+		return fmt.Errorf("资产上报被拒绝，业务状态码 %d，%s", *result.Code, result.Msg)
+	}
+
 	// 上报成功后更新本地缓存的最新已上报 Hash
 	r.mu.Lock()
 	r.lastReportedHash = currentHash

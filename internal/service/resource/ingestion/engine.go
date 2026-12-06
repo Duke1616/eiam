@@ -59,7 +59,7 @@ func (e *engine) Ingest(ctx context.Context, snap Snapshot) error {
 	// 系统级资产录入：显式传递系统根租户上下文，归属全局物理视角
 	ctx = ctxutil.WithTenantID(ctx, ctxutil.SystemTenantID)
 
-	return e.permRepo.Transaction(ctx, func(txCtx context.Context) error {
+	err := e.permRepo.Transaction(ctx, func(txCtx context.Context) error {
 
 		// 1. 物理清空该服务的所有旧逻辑权限和资源映射关系
 		if err := e.permRepo.PhysicalClearService(txCtx, snap.Service, snap.Source); err != nil {
@@ -107,6 +107,14 @@ func (e *engine) Ingest(ctx context.Context, snap Snapshot) error {
 		)
 		return nil
 	})
+	if err != nil {
+		return err
+	}
+	// 提交后再失效清单，避免并发读取在提交前重新缓存旧权限。
+	if err := e.permRepo.ClearAllPermissionCaches(ctx); err != nil {
+		e.logger.Warn("清理权限缓存失败", elog.FieldErr(err))
+	}
+	return nil
 }
 
 // filterAPIBindings 从绑定映射中过滤掉 menu 类型的 URN 条目。

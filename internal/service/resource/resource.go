@@ -10,6 +10,7 @@ import (
 	"github.com/Duke1616/eiam/internal/errs"
 	"github.com/Duke1616/eiam/internal/repository"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
+	"github.com/Duke1616/eiam/pkg/gormx"
 	"github.com/Duke1616/eiam/pkg/sorter"
 	"github.com/samber/lo"
 )
@@ -249,5 +250,6 @@ func (s *resourceService) ListServices(ctx context.Context) ([]domain.Service, e
 }
 
 func (s *resourceService) GetServiceByCode(ctx context.Context, code string) (domain.Service, error) {
-	return s.svcRepo.GetByCode(ctx, code)
+	// 机器上报没有工作空间上下文，按全局唯一服务码核对准入。
+	return s.svcRepo.GetByCode(gormx.IgnoreTenantContext(ctx), code)
 }
