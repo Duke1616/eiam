@@ -560,14 +560,13 @@ func (s *permissionService) toServiceNodes(perms []domain.Permission, svcMap map
 
 	nodes := lo.MapToSlice(svcGroups, func(svcCode string, permsInSvc []domain.Permission) domain.ServiceNode {
 		svcName := strings.ToUpper(svcCode)
-		category := domain.ServiceCategoryPlatform
+		// 未在服务目录登记的服务统一归类为 external；已登记但未显式填分类的沿用 platform 默认值。
+		category := domain.ServiceCategoryExternal
 		if meta, ok := svcMap[svcCode]; ok {
 			if meta.Name != "" {
 				svcName = meta.Name
 			}
-			if meta.Category != "" {
-				category = meta.Category
-			}
+			category = lo.CoalesceOrEmpty(meta.Category, domain.ServiceCategoryPlatform)
 		}
 
 		return domain.ServiceNode{

@@ -37,15 +37,20 @@ func NewHandler(svc discovery.IDiscoveryService, tokenSvc discovery.ITokenServic
 
 // AuthMiddleware 微服务资产上报鉴权中间件：
 // 1. 若 discovery.auth_enabled 为 false (默认)，零配置直接放行；
-// 2. 若开启认证，严格校验统一专属令牌 (eiam_sct_...)。
+// 1. 若请求携带 Authorization: Bearer <eiam_sct_...> 则始终校验并记录授权服务名；
+// 2. 若开启 discovery.auth_enabled，则强制要求携带有效令牌；否则交由 Sync 按服务分类（内置/外部）细粒度拦截。
 func (h *Handler) AuthMiddleware() gin.HandlerFunc {
 	return func(c *gin.Context) {
-		if !viper.GetBool("discovery.auth_enabled") {
+		authHeader := c.GetHeader("Authorization")
+		if authHeader == "" {
+			if viper.GetBool("discovery.auth_enabled") {
+				c.AbortWithStatusJSON(http.StatusUnauthorized, ErrInvalidToken)
+				return
+			}
 			c.Next()
 			return
 		}
 
-		authHeader := c.GetHeader("Authorization")
 		token := strings.TrimPrefix(authHeader, "Bearer ")
 		if token == authHeader || strings.TrimSpace(token) == "" {
 			c.AbortWithStatusJSON(http.StatusUnauthorized, ErrInvalidToken)
@@ -201,12 +206,20 @@ func (h *Handler) Sync(ctx *ginx.Context, req capability.SyncRequest) (ginx.Resu
 		return ErrInvalidService, nil
 	}
 
-	// 强服务归属防越权校验：若当前请求是由专属 Token 认证通过的，必须匹配其绑定的微服务标识
-	if authorizedService, exists := ctx.Get(ctxAuthorizedServiceKey); exists {
-		if expectedService, ok := authorizedService.(string); ok && expectedService != "" {
-			if expectedService != req.Service {
-				return ErrServiceMismatch, nil
-			}
+	// 外部服务准入守卫：未登记的服务禁止直接同步；外部接入服务必须携带匹配的 discovery_token。
+	authorizedService, hasToken := ctx.Get(ctxAuthorizedServiceKey)
+	expectedService, _ := authorizedService.(string)
+	if hasToken && expectedService != "" && expectedService != req.Service {
+		return ErrServiceMismatch, nil
+	}
+	if h.resSvc != nil {
+		svcMeta, err := h.resSvc.GetServiceByCode(ctx.Request.Context(), req.Service)
+		if err != nil {
+			return ginx.Result{Code: 400, Msg: "服务未在 EIAM 注册，请先在「服务接入」登记后再上报"}, nil
+		}
+		if svcMeta.Category == domain.ServiceCategoryExternal && (!hasToken || expectedService != req.Service) {
+			ctx.AbortWithStatusJSON(http.StatusUnauthorized, ErrInvalidToken)
+			return ginx.Result{}, nil
 		}
 	}
 
