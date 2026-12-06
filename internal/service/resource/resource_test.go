@@ -7,8 +7,10 @@ import (
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/errs"
 	"github.com/Duke1616/eiam/internal/repository"
+	repomocks "github.com/Duke1616/eiam/internal/repository/mocks"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.uber.org/mock/gomock"
 )
 
 type fakeResourceRepo struct {
@@ -168,10 +170,12 @@ func (f *fakeServiceRepo) DeleteByCode(ctx context.Context, code string) error {
 
 func TestExternalServiceLifecycle(t *testing.T) {
 	testCases := []struct {
-		name      string
-		action    func(svc IResourceService) error
-		wantErr   bool
-		errSubstr string
+		name         string
+		action       func(svc IResourceService) error
+		wantErr      bool
+		errSubstr    string
+		clearCache   bool
+		deleteAssets bool
 	}{
 		{
 			name: "成功注册外部服务并自动归类为 external",
@@ -225,7 +229,8 @@ func TestExternalServiceLifecycle(t *testing.T) {
 			errSubstr: "不允许通过外部接口修改",
 		},
 		{
-			name: "允许修改外部服务",
+			name:       "允许修改外部服务",
+			clearCache: true,
 			action: func(svc IResourceService) error {
 				return svc.UpdateExternalService(context.Background(), domain.Service{
 					Code:        "ext_existing",
@@ -244,7 +249,9 @@ func TestExternalServiceLifecycle(t *testing.T) {
 			errSubstr: "不允许删除",
 		},
 		{
-			name: "允许删除外部服务",
+			name:         "允许删除外部服务",
+			clearCache:   true,
+			deleteAssets: true,
 			action: func(svc IResourceService) error {
 				return svc.DeleteExternalService(context.Background(), "ext_existing")
 			},
@@ -261,7 +268,21 @@ func TestExternalServiceLifecycle(t *testing.T) {
 				},
 				nextID: 10,
 			}
-			svc := NewResourceService(nil, svcRepo, nil)
+			ctrl := gomock.NewController(t)
+			permRepo := repomocks.NewMockIPermissionRepository(ctrl)
+			resRepo := repomocks.NewMockIResourceRepository(ctrl)
+			if tc.deleteAssets {
+				permRepo.EXPECT().Transaction(gomock.Any(), gomock.Any()).
+					DoAndReturn(func(ctx context.Context, fn func(context.Context) error) error {
+						return fn(ctx)
+					})
+				permRepo.EXPECT().PhysicalClearService(gomock.Any(), "ext_existing", "").Return(nil)
+				resRepo.EXPECT().DeleteAPIsByServiceAndURNs(gomock.Any(), "ext_existing", "", gomock.Nil()).Return(nil)
+			}
+			if tc.clearCache {
+				permRepo.EXPECT().ClearAllPermissionCaches(gomock.Any()).Return(nil)
+			}
+			svc := NewResourceService(resRepo, svcRepo, permRepo)
 			err := tc.action(svc)
 			if tc.wantErr {
 				require.Error(t, err)

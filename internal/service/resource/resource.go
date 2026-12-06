@@ -209,9 +209,7 @@ func (s *resourceService) UpdateExternalService(ctx context.Context, svc domain.
 	if err := s.svcRepo.UpdateByCode(ctx, svc); err != nil {
 		return err
 	}
-	if s.permRepo != nil {
-		_ = s.permRepo.ClearAllPermissionCaches(ctx)
-	}
+	_ = s.permRepo.ClearAllPermissionCaches(ctx)
 	return nil
 }
 
@@ -220,21 +218,17 @@ func (s *resourceService) DeleteExternalService(ctx context.Context, code string
 		return err
 	}
 
-	if s.permRepo == nil {
-		return s.svcRepo.DeleteByCode(ctx, code)
-	}
-
 	// 资产归属系统租户，服务目录仍按请求租户隔离。两者共用同一事务。
 	err := s.permRepo.Transaction(ctx, func(txCtx context.Context) error {
 		sysCtx := ctxutil.WithTenantID(txCtx, ctxutil.SystemTenantID)
 		if err := s.permRepo.PhysicalClearService(sysCtx, code, ""); err != nil {
 			return fmt.Errorf("清理外部服务权限资产失败: %w", err)
 		}
-		if s.repo != nil {
-			if err := s.repo.DeleteAPIsByServiceAndURNs(sysCtx, code, "", nil); err != nil {
-				return fmt.Errorf("清理外部服务 API 资产失败: %w", err)
-			}
+
+		if err := s.repo.DeleteAPIsByServiceAndURNs(sysCtx, code, "", nil); err != nil {
+			return fmt.Errorf("清理外部服务 API 资产失败: %w", err)
 		}
+
 		return s.svcRepo.DeleteByCode(txCtx, code)
 	})
 	if err != nil {
