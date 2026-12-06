@@ -390,3 +390,42 @@ func (c *MockIOidcServiceRevokeTokenCall) DoAndReturn(f func(context.Context, st
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }
+
+// VerifyAccessToken mocks base method.
+func (m *MockIOidcService) VerifyAccessToken(ctx context.Context, tokenString string) (domain.IDTokenClaims, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "VerifyAccessToken", ctx, tokenString)
+	ret0, _ := ret[0].(domain.IDTokenClaims)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// VerifyAccessToken indicates an expected call of VerifyAccessToken.
+func (mr *MockIOidcServiceMockRecorder) VerifyAccessToken(ctx, tokenString any) *MockIOidcServiceVerifyAccessTokenCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "VerifyAccessToken", reflect.TypeOf((*MockIOidcService)(nil).VerifyAccessToken), ctx, tokenString)
+	return &MockIOidcServiceVerifyAccessTokenCall{Call: call}
+}
+
+// MockIOidcServiceVerifyAccessTokenCall wrap *gomock.Call
+type MockIOidcServiceVerifyAccessTokenCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockIOidcServiceVerifyAccessTokenCall) Return(arg0 domain.IDTokenClaims, arg1 error) *MockIOidcServiceVerifyAccessTokenCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockIOidcServiceVerifyAccessTokenCall) Do(f func(context.Context, string) (domain.IDTokenClaims, error)) *MockIOidcServiceVerifyAccessTokenCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockIOidcServiceVerifyAccessTokenCall) DoAndReturn(f func(context.Context, string) (domain.IDTokenClaims, error)) *MockIOidcServiceVerifyAccessTokenCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}

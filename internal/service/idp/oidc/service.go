@@ -65,6 +65,8 @@ type IOidcService interface {
 	IntrospectToken(ctx context.Context, req domain.TokenIntrospectRequest) (*domain.TokenIntrospectResult, error)
 	// GetUserInfo 根据 Access Token 解析并返回对应的用户信息
 	GetUserInfo(ctx context.Context, tokenString string) (*domain.OidcUserInfo, error)
+	// VerifyAccessToken 校验 OIDC Access Token（含吊销检查与公钥验签）并返回标准身份声明
+	VerifyAccessToken(ctx context.Context, tokenString string) (domain.IDTokenClaims, error)
 	// GetDiscoveryConfig 获取 OpenID Connect 自动发现元数据
 	GetDiscoveryConfig(ctx context.Context, issuerURL string) domain.OidcDiscovery
 	// GetJWKS 获取用于客户端验签的 JSON Web Key Set 公钥集
@@ -397,18 +399,25 @@ func (s *service) IntrospectToken(ctx context.Context, req domain.TokenIntrospec
 	}, nil
 }
 
-// GetUserInfo 解析令牌并返回标准用户信息
-func (s *service) GetUserInfo(ctx context.Context, tokenString string) (*domain.OidcUserInfo, error) {
-	// 校验是否已被吊销
+// VerifyAccessToken 校验 OIDC Access Token（含吊销检查与公钥验签）并返回标准身份声明
+func (s *service) VerifyAccessToken(ctx context.Context, tokenString string) (domain.IDTokenClaims, error) {
 	revoked, err := s.cache.IsTokenRevoked(ctx, tokenString)
 	if err == nil && revoked {
-		return nil, fmt.Errorf("token 已被撤销")
+		return domain.IDTokenClaims{}, fmt.Errorf("token 已被撤销")
 	}
 
 	var tokenClaims domain.IDTokenClaims
-	_, err = s.km.VerifyJWT(tokenString, &tokenClaims)
+	if _, err = s.km.VerifyJWT(tokenString, &tokenClaims); err != nil {
+		return domain.IDTokenClaims{}, fmt.Errorf("令牌无效或已过期: %w", err)
+	}
+	return tokenClaims, nil
+}
+
+// GetUserInfo 解析令牌并返回标准用户信息
+func (s *service) GetUserInfo(ctx context.Context, tokenString string) (*domain.OidcUserInfo, error) {
+	tokenClaims, err := s.VerifyAccessToken(ctx, tokenString)
 	if err != nil {
-		return nil, fmt.Errorf("令牌无效或已过期: %w", err)
+		return nil, err
 	}
 
 	userID, _ := strconv.ParseInt(tokenClaims.Subject, 10, 64)

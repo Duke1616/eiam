@@ -16,6 +16,7 @@ import (
 	"github.com/Duke1616/eiam/pkg/pbac"
 	"github.com/ecodeclub/ginx"
 	"github.com/gin-gonic/gin"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -130,5 +131,80 @@ func TestHandler_CheckLoginAndPolicyWithPersonalToken(t *testing.T) {
 		require.True(t, ok)
 		assert.True(t, resp.Allowed)
 		assert.True(t, resp.Audit)
+	})
+}
+
+type stubOidcVerifier struct {
+	tokens map[string]domain.IDTokenClaims
+}
+
+func (s *stubOidcVerifier) VerifyAccessToken(_ context.Context, tokenString string) (domain.IDTokenClaims, error) {
+	claims, ok := s.tokens[tokenString]
+	if !ok {
+		return domain.IDTokenClaims{}, errs.ErrInvalidToken
+	}
+	return claims, nil
+}
+
+func TestHandler_CheckLoginAndPolicyWithOidcToken(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	ctrl := gomock.NewController(t)
+	defer ctrl.Finish()
+
+	mockPermSvc := permissionmocks.NewMockIPermissionService(ctrl)
+	verifier := &stubOidcVerifier{
+		tokens: map[string]domain.IDTokenClaims{
+			"oidc_jwt_demo": {
+				RegisteredClaims:  jwt.RegisteredClaims{Subject: "88"},
+				TenantID:          2002,
+				PreferredUsername: "luankz",
+			},
+		},
+	}
+
+	h := NewHandler(mockPermSvc, nil, &stubAuditMatcher{}, WithOidcTokenVerifier(verifier))
+
+	t.Run("CheckLogin 识别 Authorization Bearer OIDC AccessToken", func(t *testing.T) {
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPost, "/api/permission/check_login", nil)
+		c.Request.Header.Set("Authorization", "Bearer oidc_jwt_demo")
+
+		res, err := h.CheckLogin(&ginx.Context{Context: c})
+		require.NoError(t, err)
+		assert.Equal(t, 0, res.Code)
+
+		data, ok := res.Data.(map[string]any)
+		require.True(t, ok)
+		assert.Equal(t, int64(88), data["uid"])
+		assert.Equal(t, "2002", data["tenant_id"])
+		assert.Equal(t, "luankz", data["username"])
+	})
+
+	t.Run("CheckPolicy 识别 OIDC AccessToken 并按用户与租户鉴权", func(t *testing.T) {
+		mockPermSvc.EXPECT().
+			CheckAPIDecision(gomock.Any(), "luankz", "headscale", "GET", "/api/v1/policy/detail").
+			DoAndReturn(func(ctx context.Context, username, service, method, path string) (pbac.Decision, error) {
+				assert.Equal(t, int64(2002), ctxutil.GetTenantID(ctx).Int64())
+				assert.Equal(t, int64(88), ctxutil.GetUserID(ctx).Int64())
+				return pbac.Decision{Allowed: true}, nil
+			})
+
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodPost, "/api/permission/check_policy", nil)
+		c.Request.Header.Set("Authorization", "Bearer oidc_jwt_demo")
+
+		res, err := h.CheckPolicy(&ginx.Context{Context: c}, CheckPolicyReq{
+			Service: "headscale",
+			Method:  "GET",
+			Path:    "/api/v1/policy/detail",
+		})
+		require.NoError(t, err)
+		assert.Equal(t, 0, res.Code)
+
+		resp, ok := res.Data.(CheckPolicyResp)
+		require.True(t, ok)
+		assert.True(t, resp.Allowed)
 	})
 }

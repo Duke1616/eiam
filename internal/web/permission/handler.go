@@ -19,20 +19,42 @@ import (
 	"github.com/samber/lo"
 )
 
-type Handler struct {
-	capability.IRegistry
-	svc      permissionsvc.IPermissionService
-	tokenSvc tokensvc.IPersonalTokenService
-	matcher  middleware.IAuditMatcher
+// IOidcTokenVerifier 校验由 EIAM 颁发的 OIDC AccessToken，用于跨域名/跨 IP 场景下的远程鉴权。
+type IOidcTokenVerifier interface {
+	VerifyAccessToken(ctx context.Context, tokenString string) (domain.IDTokenClaims, error)
 }
 
-func NewHandler(svc permissionsvc.IPermissionService, tokenSvc tokensvc.IPersonalTokenService, matcher middleware.IAuditMatcher) *Handler {
-	return &Handler{
+// HandlerOption 配置权限 Handler 的可选扩展依赖
+type HandlerOption func(*Handler)
+
+// WithOidcTokenVerifier 注入 OIDC AccessToken 校验器，使跨站第三方应用可通过 Authorization: Bearer 透传身份。
+func WithOidcTokenVerifier(verifier IOidcTokenVerifier) HandlerOption {
+	return func(h *Handler) {
+		h.oidcVerifier = verifier
+	}
+}
+
+type Handler struct {
+	capability.IRegistry
+	svc          permissionsvc.IPermissionService
+	tokenSvc     tokensvc.IPersonalTokenService
+	matcher      middleware.IAuditMatcher
+	oidcVerifier IOidcTokenVerifier
+}
+
+func NewHandler(svc permissionsvc.IPermissionService, tokenSvc tokensvc.IPersonalTokenService, matcher middleware.IAuditMatcher, opts ...HandlerOption) *Handler {
+	h := &Handler{
 		svc:       svc,
 		tokenSvc:  tokenSvc,
 		matcher:   matcher,
 		IRegistry: capability.NewRegistry("iam", "permission", "权限管理"),
 	}
+	for _, opt := range opts {
+		if opt != nil {
+			opt(h)
+		}
+	}
+	return h
 }
 
 func (h *Handler) PublicRoutes(server *gin.Engine) {
@@ -197,25 +219,45 @@ func (h *Handler) ctxWithAuth(ctx *ginx.Context) (context.Context, session.Claim
 		return reqCtx, claims, nil
 	}
 
-	// 2. 回退至标准用户交互会话 (Cookie / Authorization JWT)
+	// 2. 尝试识别 EIAM 颁发的 OIDC AccessToken（跨域名/跨 IP 第三方接入场景）
+	if bearer := extractBearerToken(ctx.GetHeader("Authorization")); bearer != "" && h.oidcVerifier != nil {
+		if idClaims, oidcErr := h.oidcVerifier.VerifyAccessToken(reqCtx, bearer); oidcErr == nil {
+			uid, parseErr := strconv.ParseInt(idClaims.Subject, 10, 64)
+			if parseErr == nil && uid > 0 {
+				username := lo.CoalesceOrEmpty(idClaims.PreferredUsername, idClaims.Nickname)
+				reqCtx = ctxutil.WithUserInfo(reqCtx, uid, idClaims.TenantID, username)
+				claims := session.Claims{
+					Uid: uid,
+					Data: map[string]string{
+						"tenant_id": strconv.FormatInt(idClaims.TenantID, 10),
+						"username":  username,
+					},
+				}
+				return reqCtx, claims, nil
+			}
+		}
+	}
+
+	// 3. 回退至标准用户交互会话 (Cookie / ginx session JWT)
 	sess, err := session.Get(ctx)
 	if err != nil {
 		return nil, session.Claims{}, err
 	}
 
 	claims := sess.Claims()
-
-	// 优先复用全局中间件已注入的租户与用户上下文，缺失时从 Claims 回退注入
 	if ctxutil.GetTenantID(reqCtx) == 0 {
 		tid, _ := claims.Get("tenant_id").AsInt64()
 		reqCtx = ctxutil.WithUserAndTenant(reqCtx, claims.Uid, tid)
 	}
-
 	return reqCtx, claims, nil
 }
 
 func extractPersonalToken(ctx *ginx.Context) string {
-	val := strings.TrimSpace(ctx.GetHeader("X-Eiam-Token"))
+	return extractBearerToken(ctx.GetHeader("X-Eiam-Token"))
+}
+
+func extractBearerToken(raw string) string {
+	val := strings.TrimSpace(raw)
 	if val == "" {
 		return ""
 	}

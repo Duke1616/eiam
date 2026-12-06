@@ -27,6 +27,7 @@ import (
 	usersvc "github.com/Duke1616/eiam/internal/service/user"
 	"github.com/Duke1616/eiam/internal/service/user/ldap"
 	"github.com/Duke1616/eiam/internal/service/user/passkey"
+	"github.com/Duke1616/eiam/internal/pkg/middleware"
 	audithdl "github.com/Duke1616/eiam/internal/web/audit"
 	depthdl "github.com/Duke1616/eiam/internal/web/department"
 	discoveryhdl "github.com/Duke1616/eiam/internal/web/discovery"
@@ -39,7 +40,7 @@ import (
 	rolehdl "github.com/Duke1616/eiam/internal/web/role"
 	tenanthdl "github.com/Duke1616/eiam/internal/web/tenant"
 	userhdl "github.com/Duke1616/eiam/internal/web/user"
-	"github.com/Duke1616/eiam/pkg/web/middleware"
+	pkgmiddleware "github.com/Duke1616/eiam/pkg/web/middleware"
 	"github.com/RediSearch/redisearch-go/v2/redisearch"
 	"github.com/google/wire"
 )
@@ -47,6 +48,16 @@ import (
 // InitLdapUserCache 构造 LDAP 用户检索专用缓存适配器
 func InitLdapUserCache(conn *redisearch.Client) cache.RedisearchLdapUserCache {
 	return cache.NewRedisearchLdapUserCache(conn)
+}
+
+// InitPermissionHandler 构造权限管理 Handler 并注入 OIDC AccessToken 校验器
+func InitPermissionHandler(
+	svc permission.IPermissionService,
+	tokenSvc tokensvc.IPersonalTokenService,
+	matcher middleware.IAuditMatcher,
+	oidcSvc oidcsvc.IOidcService,
+) *permissionhdl.Handler {
+	return permissionhdl.NewHandler(svc, tokenSvc, matcher, permissionhdl.WithOidcTokenVerifier(oidcSvc))
 }
 
 var (
@@ -126,7 +137,7 @@ var (
 		permission.NewPermissionService,
 		checker.NewBoundaryChecker,
 		policysvc.NewPolicyService,
-		permissionhdl.NewHandler,
+		InitPermissionHandler,
 		policy.NewHandler,
 	)
 
@@ -187,7 +198,7 @@ var (
 		InitSearchSubjectProviders,
 		InitTasks,
 		InitGinMiddlewares,
-		middleware.NewTenancyBuilder,
+		pkgmiddleware.NewTenancyBuilder,
 		InitGinWebServer,
 	)
 
