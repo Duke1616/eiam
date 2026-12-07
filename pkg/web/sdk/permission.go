@@ -145,10 +145,11 @@ type checkLoginResp struct {
 }
 
 type checkPolicyReq struct {
-	Service  string `json:"service"`  // 物理维度：定位哪个服务的 API
-	Path     string `json:"path"`     // 物理维度
-	Method   string `json:"method"`   // 物理维度
-	Resource string `json:"resource"` // 逻辑维度：判定哪个资源实例，如 "*" 或 "project:1"
+	RequireBinding bool   `json:"require_binding,omitempty"`
+	Service        string `json:"service"`  // 物理维度：定位哪个服务的 API
+	Path           string `json:"path"`     // 物理维度
+	Method         string `json:"method"`   // 物理维度
+	Resource       string `json:"resource"` // 逻辑维度：判定哪个资源实例，如 "*" 或 "project:1"
 }
 
 type authorizeResult struct {
@@ -227,9 +228,10 @@ func (s *SDK) checkPolicy(lookup func(*gin.Context) (capability.ResourceInfo, bo
 		path, method := s.resolvePolicyPath(ctx.FullPath()), ctx.Request.Method
 		var res apiResult[authorizeResult]
 		if err := s.callAPI(ctx, "/api/permission/check_policy", checkPolicyReq{
-			Service: info.Service,
-			Path:    path,
-			Method:  method,
+			RequireBinding: requireBinding,
+			Service:        info.Service,
+			Path:           path,
+			Method:         method,
 		}, &res); err != nil {
 			return
 		}

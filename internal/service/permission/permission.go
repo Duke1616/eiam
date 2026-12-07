@@ -117,12 +117,12 @@ func (s *permissionService) SearchSubjects(ctx context.Context, keyword string, 
 
 // CheckAPI 针对物理接口访问进行判定
 func (s *permissionService) CheckAPI(ctx context.Context, username string, serviceName, method, path string) (bool, error) {
-	decision, err := s.CheckAPIDecision(ctx, username, serviceName, method, path)
+	decision, err := s.CheckAPIDecision(ctx, username, serviceName, method, path, false)
 	return decision.Allowed, err
 }
 
 // CheckAPIDecision 对接口执行授权，并返回与已登记 API profile 绑定的结构化决策。
-func (s *permissionService) CheckAPIDecision(ctx context.Context, username, serviceName, method, path string) (pbac.Decision, error) {
+func (s *permissionService) CheckAPIDecision(ctx context.Context, username, serviceName, method, path string, requireBinding bool) (pbac.Decision, error) {
 	var evaluation pbac.EvaluationContext
 	evaluation.Principal.Username = username
 	evaluation.Environment.CurrentTime = time.Now()
@@ -143,10 +143,13 @@ func (s *permissionService) CheckAPIDecision(ctx context.Context, username, serv
 		return pbac.Decision{}, fmt.Errorf("查询接口映射错误: %w", err)
 	}
 
-	// 3. 放行逻辑：未绑定权限代码的资源视为公共资产，仅需登录即可访问
+	// 受控路由缺少绑定时拒绝，避免资产同步故障扩大访问权限。
 	if len(targetCodes) == 0 {
 		if api.FilterProfile != "" {
 			return pbac.Decision{ReasonCode: pbac.ReasonAssetUnbound, Reason: "AccessScope-aware resource has no action binding"}, nil
+		}
+		if requireBinding {
+			return pbac.Decision{ReasonCode: pbac.ReasonAssetUnbound, Reason: "接口未绑定权限码"}, nil
 		}
 		return pbac.Decision{Allowed: true}, nil
 	}

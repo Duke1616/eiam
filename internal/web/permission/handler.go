@@ -176,7 +176,7 @@ func (h *Handler) CheckPolicy(ctx *ginx.Context, req CheckPolicyReq) (ginx.Resul
 	username := claims.Data["username"]
 
 	// 2. 调用全链路 CheckAPI 逻辑 (物理 Path -> 能力码 -> 逻辑权限判定)
-	decision, err := h.svc.CheckAPIDecision(newCtx, username, req.Service, req.Method, req.Path)
+	decision, err := h.svc.CheckAPIDecision(newCtx, username, req.Service, req.Method, req.Path, req.RequireBinding)
 	if err != nil {
 		return ginx.Result{
 			Code: 0,

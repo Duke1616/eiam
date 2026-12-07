@@ -352,18 +352,18 @@ func (c *MockIPermissionServiceCheckAPICall) DoAndReturn(f func(context.Context,
 }
 
 // CheckAPIDecision mocks base method.
-func (m *MockIPermissionService) CheckAPIDecision(ctx context.Context, username, serviceName, method, path string) (pbac.Decision, error) {
+func (m *MockIPermissionService) CheckAPIDecision(ctx context.Context, username, serviceName, method, path string, requireBinding bool) (pbac.Decision, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CheckAPIDecision", ctx, username, serviceName, method, path)
+	ret := m.ctrl.Call(m, "CheckAPIDecision", ctx, username, serviceName, method, path, requireBinding)
 	ret0, _ := ret[0].(pbac.Decision)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // CheckAPIDecision indicates an expected call of CheckAPIDecision.
-func (mr *MockIPermissionServiceMockRecorder) CheckAPIDecision(ctx, username, serviceName, method, path any) *MockIPermissionServiceCheckAPIDecisionCall {
+func (mr *MockIPermissionServiceMockRecorder) CheckAPIDecision(ctx, username, serviceName, method, path, requireBinding any) *MockIPermissionServiceCheckAPIDecisionCall {
 	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckAPIDecision", reflect.TypeOf((*MockIPermissionService)(nil).CheckAPIDecision), ctx, username, serviceName, method, path)
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckAPIDecision", reflect.TypeOf((*MockIPermissionService)(nil).CheckAPIDecision), ctx, username, serviceName, method, path, requireBinding)
 	return &MockIPermissionServiceCheckAPIDecisionCall{Call: call}
 }
 
@@ -379,13 +379,13 @@ func (c *MockIPermissionServiceCheckAPIDecisionCall) Return(arg0 pbac.Decision, 
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockIPermissionServiceCheckAPIDecisionCall) Do(f func(context.Context, string, string, string, string) (pbac.Decision, error)) *MockIPermissionServiceCheckAPIDecisionCall {
+func (c *MockIPermissionServiceCheckAPIDecisionCall) Do(f func(context.Context, string, string, string, string, bool) (pbac.Decision, error)) *MockIPermissionServiceCheckAPIDecisionCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockIPermissionServiceCheckAPIDecisionCall) DoAndReturn(f func(context.Context, string, string, string, string) (pbac.Decision, error)) *MockIPermissionServiceCheckAPIDecisionCall {
+func (c *MockIPermissionServiceCheckAPIDecisionCall) DoAndReturn(f func(context.Context, string, string, string, string, bool) (pbac.Decision, error)) *MockIPermissionServiceCheckAPIDecisionCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

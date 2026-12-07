@@ -60,7 +60,7 @@ func TestCheckPolicyWithRoutes(t *testing.T) {
 		})
 	}
 	require.Len(t, requests, 1)
-	assert.Equal(t, checkPolicyReq{Service: "task", Method: http.MethodGet, Path: "/tasks/:id"}, <-requests)
+	assert.Equal(t, checkPolicyReq{Service: "task", Method: http.MethodGet, Path: "/tasks/:id", RequireBinding: true}, <-requests)
 }
 
 func TestResolvePolicyPath(t *testing.T) {

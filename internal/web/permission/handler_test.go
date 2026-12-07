@@ -102,8 +102,8 @@ func TestHandler_CheckLoginAndPolicyWithPersonalToken(t *testing.T) {
 
 	t.Run("CheckPolicy 识别 X-Eiam-Token 并按用户与租户执行 PBAC 鉴权", func(t *testing.T) {
 		mockPermSvc.EXPECT().
-			CheckAPIDecision(gomock.Any(), "zhangsan", "etask", "POST", "/api/tickets").
-			DoAndReturn(func(ctx context.Context, username, service, method, path string) (pbac.Decision, error) {
+			CheckAPIDecision(gomock.Any(), "zhangsan", "etask", "POST", "/api/tickets", false).
+			DoAndReturn(func(ctx context.Context, username, service, method, path string, requireBinding bool) (pbac.Decision, error) {
 				assert.Equal(t, int64(1001), ctxutil.GetTenantID(ctx).Int64())
 				assert.Equal(t, int64(42), ctxutil.GetUserID(ctx).Int64())
 				return pbac.Decision{Allowed: true}, nil
@@ -183,8 +183,8 @@ func TestHandler_CheckLoginAndPolicyWithOidcToken(t *testing.T) {
 
 	t.Run("CheckPolicy 识别 OIDC AccessToken 并按用户与租户鉴权", func(t *testing.T) {
 		mockPermSvc.EXPECT().
-			CheckAPIDecision(gomock.Any(), "luankz", "headscale", "GET", "/api/v1/policy/detail").
-			DoAndReturn(func(ctx context.Context, username, service, method, path string) (pbac.Decision, error) {
+			CheckAPIDecision(gomock.Any(), "luankz", "headscale", "GET", "/api/v1/policy/detail", true).
+			DoAndReturn(func(ctx context.Context, username, service, method, path string, requireBinding bool) (pbac.Decision, error) {
 				assert.Equal(t, int64(2002), ctxutil.GetTenantID(ctx).Int64())
 				assert.Equal(t, int64(88), ctxutil.GetUserID(ctx).Int64())
 				return pbac.Decision{Allowed: true}, nil
@@ -196,9 +196,10 @@ func TestHandler_CheckLoginAndPolicyWithOidcToken(t *testing.T) {
 		c.Request.Header.Set("Authorization", "Bearer oidc_jwt_demo")
 
 		res, err := h.CheckPolicy(&ginx.Context{Context: c}, CheckPolicyReq{
-			Service: "headscale",
-			Method:  "GET",
-			Path:    "/api/v1/policy/detail",
+			Service:        "headscale",
+			Method:         "GET",
+			Path:           "/api/v1/policy/detail",
+			RequireBinding: true,
 		})
 		require.NoError(t, err)
 		assert.Equal(t, 0, res.Code)

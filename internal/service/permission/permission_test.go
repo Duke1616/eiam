@@ -8,7 +8,9 @@ import (
 	"github.com/Duke1616/eiam/internal/repository/cache"
 	repomocks "github.com/Duke1616/eiam/internal/repository/mocks"
 	resourcemocks "github.com/Duke1616/eiam/internal/service/resource/mocks"
+	"github.com/Duke1616/eiam/pkg/pbac"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 )
 
@@ -138,6 +140,40 @@ func TestPermissionService_GetPermissionManifest_Cache(t *testing.T) {
 			} else {
 				assert.NoError(t, err)
 				assert.Equal(t, tc.wantManifest, manifest)
+			}
+		})
+	}
+}
+
+func TestCheckAPIDecisionWithoutBinding(t *testing.T) {
+	testCases := []struct {
+		name           string
+		requireBinding bool
+		profile        pbac.FilterProfile
+		allowed        bool
+	}{
+		{name: "受控接口缺少绑定", requireBinding: true},
+		{name: "兼容未要求绑定的调用", allowed: true},
+		{name: "数据范围接口仍须绑定", profile: "test.v1"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			ctrl := gomock.NewController(t)
+			resources := resourcemocks.NewMockIResourceService(ctrl)
+			permissions := repomocks.NewMockIPermissionRepository(ctrl)
+			api := domain.API{
+				ID: 1, Service: "headscale", Method: "POST", Path: "/api/v1/service/list",
+				FilterProfile: tc.profile,
+			}
+			resources.EXPECT().FindAPIByPath(ctx, api.Service, api.Method, api.Path).Return(api, nil)
+			permissions.EXPECT().FindCodesByResource(ctx, api.URN()).Return(nil, nil)
+			s := &permissionService{resourceSvc: resources, permRepo: permissions}
+			decision, err := s.CheckAPIDecision(ctx, "employee", api.Service, api.Method, api.Path, tc.requireBinding)
+			require.NoError(t, err)
+			assert.Equal(t, tc.allowed, decision.Allowed)
+			if !tc.allowed {
+				assert.Equal(t, pbac.ReasonAssetUnbound, decision.ReasonCode)
 			}
 		})
 	}
