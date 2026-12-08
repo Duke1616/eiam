@@ -111,6 +111,7 @@ func (u *UserServer) ToRetrieveUsers(ctx context.Context, src domain.User) *user
 
 	if lark, ok := src.GetPrimaryIdentity("feishu"); ok {
 		user.LarkUserId = lark.IdentityKey()
+		user.LarkUnionId = lark.FeishuInfo.UnionID
 	}
 
 	if wechat, ok := src.GetPrimaryIdentity("wechat"); ok {

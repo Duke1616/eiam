@@ -3,6 +3,7 @@ package ioc
 import (
 	auditevt "github.com/Duke1616/eiam/internal/event/audit"
 	"github.com/Duke1616/eiam/internal/grpc"
+	"github.com/Duke1616/eiam/internal/pkg/middleware"
 	"github.com/Duke1616/eiam/internal/repository"
 	"github.com/Duke1616/eiam/internal/repository/cache"
 	"github.com/Duke1616/eiam/internal/repository/dao"
@@ -27,7 +28,6 @@ import (
 	usersvc "github.com/Duke1616/eiam/internal/service/user"
 	"github.com/Duke1616/eiam/internal/service/user/ldap"
 	"github.com/Duke1616/eiam/internal/service/user/passkey"
-	"github.com/Duke1616/eiam/internal/pkg/middleware"
 	audithdl "github.com/Duke1616/eiam/internal/web/audit"
 	depthdl "github.com/Duke1616/eiam/internal/web/department"
 	discoveryhdl "github.com/Duke1616/eiam/internal/web/discovery"
@@ -207,6 +207,7 @@ var (
 		grpc.NewUserServer,
 		grpc.NewTenantServiceServer,
 		grpc.NewDepartmentServer,
+		grpc.NewServiceDirectoryServer,
 		InitGrpcServer,
 	)
 

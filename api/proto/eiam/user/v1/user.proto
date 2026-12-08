@@ -24,6 +24,8 @@ message User {
   int64 department_id = 8;
   // 是否为 admin 角色绑定
   bool is_admin = 9;
+  // 飞书联合身份标识，未绑定或缺少该标识时为空。
+  string lark_union_id = 10;
 }
 
 // 错误代码枚举定义

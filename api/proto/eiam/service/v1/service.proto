@@ -1,0 +1,17 @@
+syntax = "proto3";
+
+package eiam.service.v1;
+
+option go_package = "eiam/service/v1;service";
+
+message ResolveServiceRequest {
+  string code = 1; // EIAM 注册服务码
+}
+
+message ResolveServiceResponse {
+  int64 id = 1; // EIAM 服务目录 ID
+}
+
+service ServiceDirectory {
+  rpc ResolveService(ResolveServiceRequest) returns (ResolveServiceResponse);
+}
