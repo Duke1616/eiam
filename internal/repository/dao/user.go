@@ -2,6 +2,7 @@ package dao
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/Duke1616/eiam/internal/domain"
@@ -29,6 +30,8 @@ type IUserDAO interface {
 	FindByUsernames(ctx context.Context, usernames []string) ([]User, error)
 	// FindByEmail 根据邮箱获取基础用户对象
 	FindByEmail(ctx context.Context, email string) (User, error)
+	// FindByIdentities 按外部身份标识类型与值列表批量获取基础用户对象
+	FindByIdentities(ctx context.Context, identityType string, values []string) ([]User, error)
 
 	// FindProfileByUserId 获取用户业务名片 (Profile)
 	FindProfileByUserId(ctx context.Context, userID int64) (UserProfile, error)
@@ -523,4 +526,48 @@ func (dao *userDAO) FindIdentitiesByUserID(ctx context.Context, userID int64, pr
 	}
 	err := db.Find(&uis).Error
 	return uis, err
+}
+
+func (dao *userDAO) FindByIdentities(ctx context.Context, identityType string, values []string) ([]User, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+
+	switch identityType {
+	case "", "username":
+		return dao.FindByUsernames(ctx, values)
+	case "email":
+		var users []User
+		err := dao.db.WithContext(ctx).Where("email IN ?", values).Find(&users).Error
+		return users, err
+	case "phone":
+		return dao.findUsersBySubQuery(ctx, dao.db.Session(&gorm.Session{}).Model(&UserProfile{}).
+			Where("phone IN ?", values).Select("user_id"))
+	case "feishu.user_id":
+		return dao.findUsersByProviderIdentity(ctx, "feishu", values)
+	case "wechat.user_id":
+		return dao.findUsersByProviderIdentity(ctx, "wechat", values)
+	case "feishu.union_id":
+		// 兼容 MySQL 与内存 SQLite 测试方言的 JSON 字段提取语法
+		jsonExpr := "JSON_EXTRACT(feishu_info, '$.union_id') IN ?"
+		if dao.db.Dialector.Name() == "mysql" {
+			jsonExpr = "JSON_UNQUOTE(JSON_EXTRACT(feishu_info, '$.union_id')) IN ?"
+		}
+		return dao.findUsersBySubQuery(ctx, dao.db.Session(&gorm.Session{}).Model(&UserIdentity{}).
+			Where("provider = ?", "feishu").Where(jsonExpr, values).Select("user_id"))
+	default:
+		return nil, fmt.Errorf("不支持的身份标识类型: %s", identityType)
+	}
+}
+
+func (dao *userDAO) findUsersByProviderIdentity(ctx context.Context, provider string, values []string) ([]User, error) {
+	return dao.findUsersBySubQuery(ctx, dao.db.Session(&gorm.Session{}).Model(&UserIdentity{}).
+		Where("provider = ? AND identity_id IN ?", provider, values).
+		Select("user_id"))
+}
+
+func (dao *userDAO) findUsersBySubQuery(ctx context.Context, subQuery *gorm.DB) ([]User, error) {
+	var users []User
+	err := dao.db.WithContext(ctx).Where("id IN (?)", subQuery).Find(&users).Error
+	return users, err
 }

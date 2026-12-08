@@ -19,10 +19,11 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	UserService_QueryById_FullMethodName        = "/eiam.user.v1.UserService/QueryById"
-	UserService_QueryByUsername_FullMethodName  = "/eiam.user.v1.UserService/QueryByUsername"
-	UserService_QueryByUsernames_FullMethodName = "/eiam.user.v1.UserService/QueryByUsernames"
-	UserService_QueryByIds_FullMethodName       = "/eiam.user.v1.UserService/QueryByIds"
+	UserService_QueryById_FullMethodName         = "/eiam.user.v1.UserService/QueryById"
+	UserService_QueryByUsername_FullMethodName   = "/eiam.user.v1.UserService/QueryByUsername"
+	UserService_QueryByUsernames_FullMethodName  = "/eiam.user.v1.UserService/QueryByUsernames"
+	UserService_QueryByIds_FullMethodName        = "/eiam.user.v1.UserService/QueryByIds"
+	UserService_QueryByIdentities_FullMethodName = "/eiam.user.v1.UserService/QueryByIdentities"
 )
 
 // UserServiceClient is the client API for UserService service.
@@ -39,6 +40,8 @@ type UserServiceClient interface {
 	QueryByUsernames(ctx context.Context, in *QueryByUsernamesReq, opts ...grpc.CallOption) (*QueryUsersResp, error)
 	// 通过用户ID批量查询用户信息
 	QueryByIds(ctx context.Context, in *QueryByIdsReq, opts ...grpc.CallOption) (*QueryUsersResp, error)
+	// 通过外部身份标识批量查询用户信息
+	QueryByIdentities(ctx context.Context, in *QueryByIdentitiesReq, opts ...grpc.CallOption) (*QueryUsersResp, error)
 }
 
 type userServiceClient struct {
@@ -89,6 +92,16 @@ func (c *userServiceClient) QueryByIds(ctx context.Context, in *QueryByIdsReq, o
 	return out, nil
 }
 
+func (c *userServiceClient) QueryByIdentities(ctx context.Context, in *QueryByIdentitiesReq, opts ...grpc.CallOption) (*QueryUsersResp, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(QueryUsersResp)
+	err := c.cc.Invoke(ctx, UserService_QueryByIdentities_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // UserServiceServer is the server API for UserService service.
 // All implementations must embed UnimplementedUserServiceServer
 // for forward compatibility.
@@ -103,6 +116,8 @@ type UserServiceServer interface {
 	QueryByUsernames(context.Context, *QueryByUsernamesReq) (*QueryUsersResp, error)
 	// 通过用户ID批量查询用户信息
 	QueryByIds(context.Context, *QueryByIdsReq) (*QueryUsersResp, error)
+	// 通过外部身份标识批量查询用户信息
+	QueryByIdentities(context.Context, *QueryByIdentitiesReq) (*QueryUsersResp, error)
 	mustEmbedUnimplementedUserServiceServer()
 }
 
@@ -124,6 +139,9 @@ func (UnimplementedUserServiceServer) QueryByUsernames(context.Context, *QueryBy
 }
 func (UnimplementedUserServiceServer) QueryByIds(context.Context, *QueryByIdsReq) (*QueryUsersResp, error) {
 	return nil, status.Error(codes.Unimplemented, "method QueryByIds not implemented")
+}
+func (UnimplementedUserServiceServer) QueryByIdentities(context.Context, *QueryByIdentitiesReq) (*QueryUsersResp, error) {
+	return nil, status.Error(codes.Unimplemented, "method QueryByIdentities not implemented")
 }
 func (UnimplementedUserServiceServer) mustEmbedUnimplementedUserServiceServer() {}
 func (UnimplementedUserServiceServer) testEmbeddedByValue()                     {}
@@ -218,6 +236,24 @@ func _UserService_QueryByIds_Handler(srv interface{}, ctx context.Context, dec f
 	return interceptor(ctx, in, info, handler)
 }
 
+func _UserService_QueryByIdentities_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(QueryByIdentitiesReq)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(UserServiceServer).QueryByIdentities(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: UserService_QueryByIdentities_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(UserServiceServer).QueryByIdentities(ctx, req.(*QueryByIdentitiesReq))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // UserService_ServiceDesc is the grpc.ServiceDesc for UserService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -240,6 +276,10 @@ var UserService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "QueryByIds",
 			Handler:    _UserService_QueryByIds_Handler,
+		},
+		{
+			MethodName: "QueryByIdentities",
+			Handler:    _UserService_QueryByIdentities_Handler,
 		},
 	},
 	Streams:  []grpc.StreamDesc{},

@@ -217,6 +217,21 @@ func (mr *MockIUserRepositoryMockRecorder) FindById(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindById", reflect.TypeOf((*MockIUserRepository)(nil).FindById), ctx, id)
 }
 
+// FindByIdentities mocks base method.
+func (m *MockIUserRepository) FindByIdentities(ctx context.Context, identityType string, values []string) ([]domain.User, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindByIdentities", ctx, identityType, values)
+	ret0, _ := ret[0].([]domain.User)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindByIdentities indicates an expected call of FindByIdentities.
+func (mr *MockIUserRepositoryMockRecorder) FindByIdentities(ctx, identityType, values any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindByIdentities", reflect.TypeOf((*MockIUserRepository)(nil).FindByIdentities), ctx, identityType, values)
+}
+
 // FindByIdentity mocks base method.
 func (m *MockIUserRepository) FindByIdentity(ctx context.Context, provider, identityID string) (domain.User, error) {
 	m.ctrl.T.Helper()

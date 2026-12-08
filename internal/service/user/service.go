@@ -32,6 +32,9 @@ type IUserService interface {
 	// GetByUsernames 根据用户名获取用户信息
 	GetByUsernames(ctx context.Context, usernames []string) ([]domain.User, error)
 
+	// GetByIdentities 按外部身份标识类型与值列表批量获取用户信息
+	GetByIdentities(ctx context.Context, identityType string, values []string) ([]domain.User, error)
+
 	// SwitchTenant 切换当前激活的租户空间
 	SwitchTenant(ctx context.Context, uid int64, targetTenantID int64) error
 	// Invite 邀请用户进入系统
@@ -94,6 +97,10 @@ type userService struct {
 
 func (s *userService) GetByUsernames(ctx context.Context, usernames []string) ([]domain.User, error) {
 	return s.repo.FindByUsernames(ctx, usernames)
+}
+
+func (s *userService) GetByIdentities(ctx context.Context, identityType string, values []string) ([]domain.User, error) {
+	return s.repo.FindByIdentities(ctx, identityType, values)
 }
 
 func (s *userService) GetByIDs(ctx context.Context, ids []int64) ([]domain.User, error) {

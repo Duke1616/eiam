@@ -80,6 +80,37 @@ func (u *UserServer) QueryByUsernames(ctx context.Context, req *userv1.QueryByUs
 	}, nil
 }
 
+func (u *UserServer) QueryByIdentities(ctx context.Context, req *userv1.QueryByIdentitiesReq) (*userv1.QueryUsersResp, error) {
+	if req == nil || len(req.Values) == 0 {
+		return &userv1.QueryUsersResp{}, nil
+	}
+
+	switch req.IdentityType {
+	case "", "username", "email", "phone", "feishu.user_id", "feishu.union_id", "wechat.user_id":
+	default:
+		return &userv1.QueryUsersResp{
+			ErrorCode:    userv1.ErrorCode_INVALID_PARAMETER,
+			ErrorMessage: "不支持的身份标识类型: " + req.IdentityType,
+		}, nil
+	}
+
+	userInfos, err := u.userSvc.GetByIdentities(ctx, req.IdentityType, req.Values)
+	if err != nil {
+		if u.isSystemError(err) {
+			return nil, u.toGRPCError(err)
+		}
+		return &userv1.QueryUsersResp{
+			ErrorCode:    u.toGRPCErrorCode(err),
+			ErrorMessage: err.Error(),
+		}, nil
+	}
+	return &userv1.QueryUsersResp{
+		Users: slice.Map(userInfos, func(idx int, src domain.User) *userv1.User {
+			return u.ToRetrieveUsers(ctx, src)
+		}),
+	}, nil
+}
+
 func (u *UserServer) QueryByIds(ctx context.Context, req *userv1.QueryByIdsReq) (*userv1.QueryUsersResp, error) {
 	userInfos, err := u.userSvc.GetByIDs(ctx, req.Ids)
 	if err != nil {

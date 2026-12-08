@@ -58,6 +58,14 @@ message QueryByIdsReq {
   repeated int64 ids = 1;
 }
 
+// 通过外部身份标识批量查询用户请求
+message QueryByIdentitiesReq {
+  // 身份标识类型（如 feishu.union_id / feishu.user_id / wechat.user_id / email / phone / username）
+  string identity_type = 1;
+  // 身份标识值列表
+  repeated string values = 2;
+}
+
 // 通过用户ID查询单个用户响应
 message QueryUserResp {
   User user = 1;
@@ -85,4 +93,7 @@ service UserService {
 
   // 通过用户ID批量查询用户信息
   rpc QueryByIds (QueryByIdsReq) returns (QueryUsersResp);
+
+  // 通过外部身份标识批量查询用户信息
+  rpc QueryByIdentities (QueryByIdentitiesReq) returns (QueryUsersResp);
 }

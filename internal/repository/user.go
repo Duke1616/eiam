@@ -31,6 +31,8 @@ type IUserRepository interface {
 	FindByUsernames(ctx context.Context, usernames []string) ([]domain.User, error)
 	// FindByEmail 根据邮箱查找用户
 	FindByEmail(ctx context.Context, email string) (domain.User, error)
+	// FindByIdentities 按外部身份标识类型与值列表批量查找用户
+	FindByIdentities(ctx context.Context, identityType string, values []string) ([]domain.User, error)
 
 	// Update 更新用户信息
 	Update(ctx context.Context, u domain.User) (int64, error)
@@ -149,6 +151,14 @@ func (repo *userRepository) FindByUsername(ctx context.Context, username string)
 
 func (repo *userRepository) FindByUsernames(ctx context.Context, usernames []string) ([]domain.User, error) {
 	users, err := repo.dao.FindByUsernames(ctx, usernames)
+	if err != nil {
+		return nil, err
+	}
+	return repo.batchHydration(ctx, users)
+}
+
+func (repo *userRepository) FindByIdentities(ctx context.Context, identityType string, values []string) ([]domain.User, error) {
+	users, err := repo.dao.FindByIdentities(ctx, identityType, values)
 	if err != nil {
 		return nil, err
 	}
@@ -344,14 +354,14 @@ func (repo *userRepository) toDomain(u dao.User, up dao.UserProfile, ids []dao.U
 	}
 
 	return domain.User{
-		ID:          u.ID,
-		Username:    u.Username,
-		Password:    u.Password,
-		Email:       u.Email,
-		Status:      domain.Status(u.Status),
-		Source:      domain.Source(u.Source),
-		MfaType:     u.MfaType,
-		MfaSecret:   u.MfaSecret,
+		ID:                 u.ID,
+		Username:           u.Username,
+		Password:           u.Password,
+		Email:              u.Email,
+		Status:             domain.Status(u.Status),
+		Source:             domain.Source(u.Source),
+		MfaType:            u.MfaType,
+		MfaSecret:          u.MfaSecret,
 		Ctime:              u.Ctime,
 		Utime:              u.Utime,
 		LastLoginAt:        u.LastLoginAt,
@@ -369,14 +379,14 @@ func (repo *userRepository) toDomain(u dao.User, up dao.UserProfile, ids []dao.U
 
 func (repo *userRepository) toEntity(u domain.User) dao.User {
 	return dao.User{
-		ID:          u.ID,
-		Username:    u.Username,
-		Password:    u.Password,
-		Email:       u.Email,
-		Status:      int(u.Status),
-		Source:      string(u.Source),
-		MfaType:     u.MfaType,
-		MfaSecret:   u.MfaSecret,
+		ID:                 u.ID,
+		Username:           u.Username,
+		Password:           u.Password,
+		Email:              u.Email,
+		Status:             int(u.Status),
+		Source:             string(u.Source),
+		MfaType:            u.MfaType,
+		MfaSecret:          u.MfaSecret,
 		Ctime:              u.Ctime,
 		Utime:              u.Utime,
 		LastLoginAt:        u.LastLoginAt,

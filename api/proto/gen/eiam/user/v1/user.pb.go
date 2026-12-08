@@ -381,6 +381,61 @@ func (x *QueryByIdsReq) GetIds() []int64 {
 	return nil
 }
 
+// 通过外部身份标识批量查询用户请求
+type QueryByIdentitiesReq struct {
+	state protoimpl.MessageState `protogen:"open.v1"`
+	// 身份标识类型（如 feishu.union_id / feishu.user_id / wechat.user_id / email / phone / username）
+	IdentityType string `protobuf:"bytes,1,opt,name=identity_type,json=identityType,proto3" json:"identity_type,omitempty"`
+	// 身份标识值列表
+	Values        []string `protobuf:"bytes,2,rep,name=values,proto3" json:"values,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *QueryByIdentitiesReq) Reset() {
+	*x = QueryByIdentitiesReq{}
+	mi := &file_eiam_user_v1_user_proto_msgTypes[5]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *QueryByIdentitiesReq) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*QueryByIdentitiesReq) ProtoMessage() {}
+
+func (x *QueryByIdentitiesReq) ProtoReflect() protoreflect.Message {
+	mi := &file_eiam_user_v1_user_proto_msgTypes[5]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use QueryByIdentitiesReq.ProtoReflect.Descriptor instead.
+func (*QueryByIdentitiesReq) Descriptor() ([]byte, []int) {
+	return file_eiam_user_v1_user_proto_rawDescGZIP(), []int{5}
+}
+
+func (x *QueryByIdentitiesReq) GetIdentityType() string {
+	if x != nil {
+		return x.IdentityType
+	}
+	return ""
+}
+
+func (x *QueryByIdentitiesReq) GetValues() []string {
+	if x != nil {
+		return x.Values
+	}
+	return nil
+}
+
 // 通过用户ID查询单个用户响应
 type QueryUserResp struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
@@ -393,7 +448,7 @@ type QueryUserResp struct {
 
 func (x *QueryUserResp) Reset() {
 	*x = QueryUserResp{}
-	mi := &file_eiam_user_v1_user_proto_msgTypes[5]
+	mi := &file_eiam_user_v1_user_proto_msgTypes[6]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -405,7 +460,7 @@ func (x *QueryUserResp) String() string {
 func (*QueryUserResp) ProtoMessage() {}
 
 func (x *QueryUserResp) ProtoReflect() protoreflect.Message {
-	mi := &file_eiam_user_v1_user_proto_msgTypes[5]
+	mi := &file_eiam_user_v1_user_proto_msgTypes[6]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -418,7 +473,7 @@ func (x *QueryUserResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueryUserResp.ProtoReflect.Descriptor instead.
 func (*QueryUserResp) Descriptor() ([]byte, []int) {
-	return file_eiam_user_v1_user_proto_rawDescGZIP(), []int{5}
+	return file_eiam_user_v1_user_proto_rawDescGZIP(), []int{6}
 }
 
 func (x *QueryUserResp) GetUser() *User {
@@ -454,7 +509,7 @@ type QueryUsersResp struct {
 
 func (x *QueryUsersResp) Reset() {
 	*x = QueryUsersResp{}
-	mi := &file_eiam_user_v1_user_proto_msgTypes[6]
+	mi := &file_eiam_user_v1_user_proto_msgTypes[7]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -466,7 +521,7 @@ func (x *QueryUsersResp) String() string {
 func (*QueryUsersResp) ProtoMessage() {}
 
 func (x *QueryUsersResp) ProtoReflect() protoreflect.Message {
-	mi := &file_eiam_user_v1_user_proto_msgTypes[6]
+	mi := &file_eiam_user_v1_user_proto_msgTypes[7]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -479,7 +534,7 @@ func (x *QueryUsersResp) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use QueryUsersResp.ProtoReflect.Descriptor instead.
 func (*QueryUsersResp) Descriptor() ([]byte, []int) {
-	return file_eiam_user_v1_user_proto_rawDescGZIP(), []int{6}
+	return file_eiam_user_v1_user_proto_rawDescGZIP(), []int{7}
 }
 
 func (x *QueryUsersResp) GetUsers() []*User {
@@ -528,7 +583,10 @@ const file_eiam_user_v1_user_proto_rawDesc = "" +
 	"\x13QueryByUsernamesReq\x12\x1c\n" +
 	"\tusernames\x18\x01 \x03(\tR\tusernames\"!\n" +
 	"\rQueryByIdsReq\x12\x10\n" +
-	"\x03ids\x18\x01 \x03(\x03R\x03ids\"\x94\x01\n" +
+	"\x03ids\x18\x01 \x03(\x03R\x03ids\"S\n" +
+	"\x14QueryByIdentitiesReq\x12#\n" +
+	"\ridentity_type\x18\x01 \x01(\tR\fidentityType\x12\x16\n" +
+	"\x06values\x18\x02 \x03(\tR\x06values\"\x94\x01\n" +
 	"\rQueryUserResp\x12&\n" +
 	"\x04user\x18\x01 \x01(\v2\x12.eiam.user.v1.UserR\x04user\x126\n" +
 	"\n" +
@@ -542,13 +600,14 @@ const file_eiam_user_v1_user_proto_rawDesc = "" +
 	"\tErrorCode\x12\x1a\n" +
 	"\x16ERROR_CODE_UNSPECIFIED\x10\x00\x12\x12\n" +
 	"\x0eUSER_NOT_FOUND\x10\x01\x12\x15\n" +
-	"\x11INVALID_PARAMETER\x10\x022\xc3\x02\n" +
+	"\x11INVALID_PARAMETER\x10\x022\x9a\x03\n" +
 	"\vUserService\x12D\n" +
 	"\tQueryById\x12\x1a.eiam.user.v1.QueryByIdReq\x1a\x1b.eiam.user.v1.QueryUserResp\x12P\n" +
 	"\x0fQueryByUsername\x12 .eiam.user.v1.QueryByUsernameReq\x1a\x1b.eiam.user.v1.QueryUserResp\x12S\n" +
 	"\x10QueryByUsernames\x12!.eiam.user.v1.QueryByUsernamesReq\x1a\x1c.eiam.user.v1.QueryUsersResp\x12G\n" +
 	"\n" +
-	"QueryByIds\x12\x1b.eiam.user.v1.QueryByIdsReq\x1a\x1c.eiam.user.v1.QueryUsersRespB\xab\x01\n" +
+	"QueryByIds\x12\x1b.eiam.user.v1.QueryByIdsReq\x1a\x1c.eiam.user.v1.QueryUsersResp\x12U\n" +
+	"\x11QueryByIdentities\x12\".eiam.user.v1.QueryByIdentitiesReq\x1a\x1c.eiam.user.v1.QueryUsersRespB\xab\x01\n" +
 	"\x10com.eiam.user.v1B\tUserProtoP\x01Z:github.com/Duke1616/eiam/api/proto/gen/eiam/user/v1;userv1\xa2\x02\x03EUX\xaa\x02\fEiam.User.V1\xca\x02\fEiam\\User\\V1\xe2\x02\x18Eiam\\User\\V1\\GPBMetadata\xea\x02\x0eEiam::User::V1b\x06proto3"
 
 var (
@@ -564,16 +623,17 @@ func file_eiam_user_v1_user_proto_rawDescGZIP() []byte {
 }
 
 var file_eiam_user_v1_user_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_eiam_user_v1_user_proto_msgTypes = make([]protoimpl.MessageInfo, 7)
+var file_eiam_user_v1_user_proto_msgTypes = make([]protoimpl.MessageInfo, 8)
 var file_eiam_user_v1_user_proto_goTypes = []any{
-	(ErrorCode)(0),              // 0: eiam.user.v1.ErrorCode
-	(*User)(nil),                // 1: eiam.user.v1.User
-	(*QueryByIdReq)(nil),        // 2: eiam.user.v1.QueryByIdReq
-	(*QueryByUsernameReq)(nil),  // 3: eiam.user.v1.QueryByUsernameReq
-	(*QueryByUsernamesReq)(nil), // 4: eiam.user.v1.QueryByUsernamesReq
-	(*QueryByIdsReq)(nil),       // 5: eiam.user.v1.QueryByIdsReq
-	(*QueryUserResp)(nil),       // 6: eiam.user.v1.QueryUserResp
-	(*QueryUsersResp)(nil),      // 7: eiam.user.v1.QueryUsersResp
+	(ErrorCode)(0),               // 0: eiam.user.v1.ErrorCode
+	(*User)(nil),                 // 1: eiam.user.v1.User
+	(*QueryByIdReq)(nil),         // 2: eiam.user.v1.QueryByIdReq
+	(*QueryByUsernameReq)(nil),   // 3: eiam.user.v1.QueryByUsernameReq
+	(*QueryByUsernamesReq)(nil),  // 4: eiam.user.v1.QueryByUsernamesReq
+	(*QueryByIdsReq)(nil),        // 5: eiam.user.v1.QueryByIdsReq
+	(*QueryByIdentitiesReq)(nil), // 6: eiam.user.v1.QueryByIdentitiesReq
+	(*QueryUserResp)(nil),        // 7: eiam.user.v1.QueryUserResp
+	(*QueryUsersResp)(nil),       // 8: eiam.user.v1.QueryUsersResp
 }
 var file_eiam_user_v1_user_proto_depIdxs = []int32{
 	1, // 0: eiam.user.v1.QueryUserResp.user:type_name -> eiam.user.v1.User
@@ -584,12 +644,14 @@ var file_eiam_user_v1_user_proto_depIdxs = []int32{
 	3, // 5: eiam.user.v1.UserService.QueryByUsername:input_type -> eiam.user.v1.QueryByUsernameReq
 	4, // 6: eiam.user.v1.UserService.QueryByUsernames:input_type -> eiam.user.v1.QueryByUsernamesReq
 	5, // 7: eiam.user.v1.UserService.QueryByIds:input_type -> eiam.user.v1.QueryByIdsReq
-	6, // 8: eiam.user.v1.UserService.QueryById:output_type -> eiam.user.v1.QueryUserResp
-	6, // 9: eiam.user.v1.UserService.QueryByUsername:output_type -> eiam.user.v1.QueryUserResp
-	7, // 10: eiam.user.v1.UserService.QueryByUsernames:output_type -> eiam.user.v1.QueryUsersResp
-	7, // 11: eiam.user.v1.UserService.QueryByIds:output_type -> eiam.user.v1.QueryUsersResp
-	8, // [8:12] is the sub-list for method output_type
-	4, // [4:8] is the sub-list for method input_type
+	6, // 8: eiam.user.v1.UserService.QueryByIdentities:input_type -> eiam.user.v1.QueryByIdentitiesReq
+	7, // 9: eiam.user.v1.UserService.QueryById:output_type -> eiam.user.v1.QueryUserResp
+	7, // 10: eiam.user.v1.UserService.QueryByUsername:output_type -> eiam.user.v1.QueryUserResp
+	8, // 11: eiam.user.v1.UserService.QueryByUsernames:output_type -> eiam.user.v1.QueryUsersResp
+	8, // 12: eiam.user.v1.UserService.QueryByIds:output_type -> eiam.user.v1.QueryUsersResp
+	8, // 13: eiam.user.v1.UserService.QueryByIdentities:output_type -> eiam.user.v1.QueryUsersResp
+	9, // [9:14] is the sub-list for method output_type
+	4, // [4:9] is the sub-list for method input_type
 	4, // [4:4] is the sub-list for extension type_name
 	4, // [4:4] is the sub-list for extension extendee
 	0, // [0:4] is the sub-list for field type_name
@@ -606,7 +668,7 @@ func file_eiam_user_v1_user_proto_init() {
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_eiam_user_v1_user_proto_rawDesc), len(file_eiam_user_v1_user_proto_rawDesc)),
 			NumEnums:      1,
-			NumMessages:   7,
+			NumMessages:   8,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
