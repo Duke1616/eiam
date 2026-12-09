@@ -33,11 +33,14 @@ func (r *RouteRegistry) Group(relativePath string, middleware ...gin.HandlerFunc
 }
 
 // ProtectedGroup 将鉴权和必绑约束应用到该组及其子组。
-func (r *RouteRegistry) ProtectedGroup(relativePath string, authorize gin.HandlerFunc) *RouteGroup {
-	if authorize == nil {
-		panic("受控路由组需要鉴权中间件")
+func (r *RouteRegistry) ProtectedGroup(relativePath string, authorize gin.HandlerFunc, middleware ...gin.HandlerFunc) *RouteGroup {
+	chain := append([]gin.HandlerFunc{authorize}, middleware...)
+	for _, handler := range chain {
+		if handler == nil {
+			panic("受控路由组的鉴权中间件不能为空")
+		}
 	}
-	group := r.Group(relativePath, authorize)
+	group := r.Group(relativePath, chain...)
 	group.requireBinding = true
 	return group
 }

@@ -26,7 +26,7 @@ import (
 
 var (
 	// forwardHeaders 定义需要向下透传的 HTTP 标头白名单
-	forwardHeaders = []string{"Authorization", "X-Eiam-Token", "Cookie", "X-Request-Id"}
+	forwardHeaders = []string{"Authorization", personalTokenHeader, "Cookie", "X-Request-Id"}
 
 	// bufferPool 复用 JSON 序列化 Buffer，高并发鉴权下避免频繁堆分配与 GC 压力
 	bufferPool = sync.Pool{
@@ -193,10 +193,20 @@ func (s *SDK) CheckLogin() gin.HandlerFunc {
 	}
 }
 
-// CheckPolicy 权限鉴权与内生合规审计集成切面 (微服务接入 EIAM 的核心枢纽)
-// 1. 强力保证：只要接入 EIAM，写操作强制被合规审计，业务微服务无需任何配置
-// 2. 极致性能：业务执行完毕推入本地无锁环形队列 (< 50ns)，响应延迟增加 0ms
-// 3. 容灾隔离：审计队列满或网络波动时执行 Fail-Safe 丢弃保护，绝对不阻断业务接口返回
+// ProtectedRouteGroup 创建受 EIAM 保护的根路由组，业务前缀由各模块注册。
+func (s *SDK) ProtectedRouteGroup(routes *capability.RouteRegistry) *capability.RouteGroup {
+	return routes.ProtectedGroup("", s.CheckLogin(), s.CheckPolicyWithRoutes(routes))
+}
+
+// ProtectedRouteGroupWithLocalSession 允许平台用本地会话补齐 EIAM 凭据。
+func (s *SDK) ProtectedRouteGroupWithLocalSession(routes *capability.RouteRegistry,
+	hasSession func(*gin.Context) bool, requireSession gin.HandlerFunc,
+) *capability.RouteGroup {
+	return routes.ProtectedGroup("", sessionFallback(hasSession, requireSession),
+		s.CheckLogin(), s.CheckPolicyWithRoutes(routes))
+}
+
+// CheckPolicy 按 Handler 绑定的能力执行权限判定，并按 EIAM 的决策上报审计。
 func (s *SDK) CheckPolicy() gin.HandlerFunc {
 	return s.checkPolicy(func(ctx *gin.Context) (capability.ResourceInfo, bool) {
 		return capability.GetResourceInfo(reflect.ValueOf(ctx.Handler()).Pointer())
