@@ -362,6 +362,13 @@ func (h *Handler) extractClientCredentials(c *gin.Context) (clientID, clientSecr
 	return clientID, clientSecret
 }
 
+// isCredentialRejected 判定令牌是否被确定为不可用，未命中者按依赖故障处理
+func isCredentialRejected(err error) bool {
+	return errors.Is(err, errs.ErrInvalidToken) ||
+		errors.Is(err, errs.ErrSessionInactive) ||
+		errors.Is(err, errs.ErrUserDisabled)
+}
+
 // UserInfo 用户信息端点 (RFC OpenID Connect Core Section 5.3)
 func (h *Handler) UserInfo(c *gin.Context) {
 	authHeader := c.GetHeader("Authorization")
@@ -374,6 +381,16 @@ func (h *Handler) UserInfo(c *gin.Context) {
 	tokenStr := strings.TrimSpace(authHeader[7:])
 	info, err := h.svc.GetUserInfo(c.Request.Context(), tokenStr)
 	if err != nil {
+		// 接入方把 401 读成会话失效并强制重新登录，因此 401 只能表达确定性的凭据拒绝；
+		// Redis/DB 抖动回 503，避免一次依赖故障把接入方的在线用户整批踢下线。
+		if !isCredentialRejected(err) {
+			h.logger.Error("OIDC 用户信息端点依赖异常", elog.FieldErr(err))
+			c.JSON(http.StatusServiceUnavailable, gin.H{
+				"error":             "server_error",
+				"error_description": "身份信息暂不可用，请稍后重试",
+			})
+			return
+		}
 		c.Header("WWW-Authenticate", "Bearer error=\"invalid_token\"")
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "invalid_token", "error_description": err.Error()})
 		return

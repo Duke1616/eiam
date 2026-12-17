@@ -488,6 +488,21 @@ func (mr *MockIUserRepositoryMockRecorder) Purge(ctx, id any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Purge", reflect.TypeOf((*MockIUserRepository)(nil).Purge), ctx, id)
 }
 
+// ReadCredentialState mocks base method.
+func (m *MockIUserRepository) ReadCredentialState(ctx context.Context, id int64) (domain.CredentialState, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "ReadCredentialState", ctx, id)
+	ret0, _ := ret[0].(domain.CredentialState)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// ReadCredentialState indicates an expected call of ReadCredentialState.
+func (mr *MockIUserRepositoryMockRecorder) ReadCredentialState(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ReadCredentialState", reflect.TypeOf((*MockIUserRepository)(nil).ReadCredentialState), ctx, id)
+}
+
 // SaveIdentity mocks base method.
 func (m *MockIUserRepository) SaveIdentity(ctx context.Context, ui domain.UserIdentity) error {
 	m.ctrl.T.Helper()

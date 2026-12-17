@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/Duke1616/eiam/internal/domain"
+	"github.com/Duke1616/eiam/internal/errs"
 	idpmocks "github.com/Duke1616/eiam/internal/service/idp/mocks"
 	oidcsvc "github.com/Duke1616/eiam/internal/service/idp/oidc"
 	oidcmocks "github.com/Duke1616/eiam/internal/service/idp/oidc/mocks"
@@ -36,6 +38,9 @@ func (aliveTracker) RevokeAll(context.Context, int64) error              { retur
 func (aliveTracker) Extend(context.Context, int64, string) (bool, error) { return true, nil }
 
 func (aliveTracker) Alive(context.Context, int64, string) (bool, error) { return true, nil }
+
+// errRedisDown 模拟依赖组件抖动，用于区分瞬时故障与凭据失效
+var errRedisDown = errors.New("connection refused")
 
 // OIDCHandlerTestSuite 覆盖 OIDC 完整协议流程的 Handler 集成测试
 type OIDCHandlerTestSuite struct {
@@ -407,9 +412,37 @@ func (s *OIDCHandlerTestSuite) TestUserInfo() {
 			mockSetup: func() {
 				s.svc.EXPECT().
 					GetUserInfo(gomock.Any(), "revoked_token").
-					Return(nil, fmt.Errorf("token 已被撤销"))
+					Return(nil, fmt.Errorf("token 已被撤销: %w", errs.ErrInvalidToken))
 			},
 			wantCode: http.StatusUnauthorized,
+		},
+		{
+			name:       "账号已停用按凭据失效处理",
+			authHeader: "Bearer disabled_token",
+			mockSetup: func() {
+				s.svc.EXPECT().
+					GetUserInfo(gomock.Any(), "disabled_token").
+					Return(nil, fmt.Errorf("校验令牌所属账号: %w", errs.ErrUserDisabled))
+			},
+			wantCode: http.StatusUnauthorized,
+		},
+		{
+			name:       "依赖组件抖动不得按登出处理",
+			authHeader: "Bearer flaky_token",
+			mockSetup: func() {
+				s.svc.EXPECT().
+					GetUserInfo(gomock.Any(), "flaky_token").
+					Return(nil, fmt.Errorf("查询令牌吊销状态: %w", errRedisDown))
+			},
+			wantCode: http.StatusServiceUnavailable,
+			checkBody: func(t *testing.T, body []byte) {
+				var resp struct {
+					Error string `json:"error"`
+				}
+				require.NoError(t, json.Unmarshal(body, &resp))
+				assert.Equal(t, "server_error", resp.Error)
+				assert.NotContains(t, string(body), "connection refused", "内部故障细节不得回传客户端")
+			},
 		},
 	}
 

@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/Duke1616/eiam/internal/domain"
@@ -36,6 +37,8 @@ type IUserRepository interface {
 	FindById(ctx context.Context, id int64) (domain.User, error)
 	// FindCredentialState 读取账号状态、凭据版本与用户名快照（优先走缓存）
 	FindCredentialState(ctx context.Context, id int64) (domain.CredentialState, error)
+	// ReadCredentialState 直接读取数据库状态，供必须即时感知账号撤销的验票入口使用。
+	ReadCredentialState(ctx context.Context, id int64) (domain.CredentialState, error)
 	// FindByIds 批量根据 ID 获取基础用户对象
 	FindByIds(ctx context.Context, ids []int64) ([]domain.User, error)
 	// FindByUsername 根据用户名查找用户
@@ -229,19 +232,26 @@ func (repo *userRepository) FindCredentialState(ctx context.Context, id int64) (
 			return state, nil
 		}
 	}
-	u, err := repo.dao.FindCredentialState(ctx, id)
+	state, err := repo.ReadCredentialState(ctx, id)
 	if err != nil {
 		return domain.CredentialState{}, err
-	}
-	state := domain.CredentialState{
-		Username: u.Username,
-		Status:   domain.Status(u.Status),
-		Version:  u.Version,
 	}
 	if repo.cache != nil {
 		_ = repo.cache.SetCredentialState(ctx, id, state)
 	}
 	return state, nil
+}
+
+func (repo *userRepository) ReadCredentialState(ctx context.Context, id int64) (domain.CredentialState, error) {
+	u, err := repo.dao.FindCredentialState(ctx, id)
+	if err != nil {
+		return domain.CredentialState{}, fmt.Errorf("读取用户凭据状态: %w", err)
+	}
+	return domain.CredentialState{
+		Username: u.Username,
+		Status:   domain.Status(u.Status),
+		Version:  u.Version,
+	}, nil
 }
 
 func (repo *userRepository) deleteCredentialState(ctx context.Context, id int64) error {

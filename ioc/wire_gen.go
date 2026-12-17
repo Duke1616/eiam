@@ -128,7 +128,7 @@ func InitApp() (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	iOidcService := oidc.NewService(iApplicationRepository, iClaimsResolver, iTenantService, iOidcCache, iKeyManager, iAuditProducer)
+	iOidcService := oidc.NewService(iApplicationRepository, iUserRepository, iClaimsResolver, iTenantService, iOidcCache, iKeyManager, iAuditProducer)
 	permissionHandler := InitPermissionHandler(iPermissionService, iPersonalTokenService, iAuditMatcher, iOidcService)
 	roleHandler := role2.NewHandler(iRoleService, iPermissionService, iUserService)
 	iDepartmentService := department.NewDepartmentService(iDepartmentRepository)

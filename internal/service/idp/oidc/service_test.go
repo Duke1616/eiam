@@ -14,6 +14,7 @@ import (
 	repomocks "github.com/Duke1616/eiam/internal/repository/mocks"
 	"github.com/Duke1616/eiam/internal/service/idp/claims"
 	claimsmocks "github.com/Duke1616/eiam/internal/service/idp/claims/mocks"
+	permissionmocks "github.com/Duke1616/eiam/internal/service/permission/mocks"
 	tenantmocks "github.com/Duke1616/eiam/internal/service/tenant/mocks"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/spf13/viper"
@@ -21,6 +22,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
 	"golang.org/x/crypto/bcrypt"
+	"gorm.io/gorm"
 )
 
 func newTestKeyManager(t *testing.T) IKeyManager {
@@ -212,7 +214,7 @@ func TestService_Authorize_AutoConsent(t *testing.T) {
 			audit := auditmocks.NewMockIAuditProducer(ctrl)
 			km := newTestKeyManager(t)
 
-			svc := NewService(repo, claimsResolver, tenantSvc, oidcCache, km, audit)
+			svc := NewService(repo, nil, claimsResolver, tenantSvc, oidcCache, km, audit)
 			res, err := svc.Authorize(context.Background(), tc.req)
 			if tc.wantErr != nil {
 				assert.Error(t, err)
@@ -256,7 +258,7 @@ func TestService_ConsentFlow(t *testing.T) {
 	oidcCache.EXPECT().GetConsentContext(gomock.Any(), "consent_123").Return(data, nil)
 
 	tenantSvc := tenantmocks.NewMockITenantService(ctrl)
-	svc := NewService(repo, claimsResolver, tenantSvc, oidcCache, km, audit)
+	svc := NewService(repo, nil, claimsResolver, tenantSvc, oidcCache, km, audit)
 	info, err := svc.GetConsentInfo(context.Background(), "consent_123")
 	assert.NoError(t, err)
 	assert.Equal(t, "Grafana", info.ClientName)
@@ -321,7 +323,7 @@ func TestService_ExchangeToken_RefreshToken_Rotation(t *testing.T) {
 		TenantID: 1,
 	}, nil)
 
-	svc := NewService(repo, claimsResolver, tenantSvc, oidcCache, km, audit)
+	svc := NewService(repo, nil, claimsResolver, tenantSvc, oidcCache, km, audit)
 
 	res, err := svc.ExchangeToken(context.Background(), domain.TokenRequest{
 		GrantType:    "refresh_token",
@@ -360,14 +362,14 @@ func TestService_RevokeToken(t *testing.T) {
 	oidcCache.EXPECT().DeleteRefreshToken(gomock.Any(), "target_token").Return(nil)
 	oidcCache.EXPECT().RevokeToken(gomock.Any(), "target_token", 24*time.Hour).Return(nil)
 
-	svc := NewService(repo, claimsResolver, tenantSvc, oidcCache, km, audit)
+	svc := NewService(repo, nil, claimsResolver, tenantSvc, oidcCache, km, audit)
 
 	err := svc.RevokeToken(context.Background(), "target_token", "refresh_token", "client_rev", rawSecret)
 	assert.NoError(t, err)
 }
 
 func TestService_GetDiscoveryConfig(t *testing.T) {
-	svc := NewService(nil, nil, nil, nil, nil, nil)
+	svc := NewService(nil, nil, nil, nil, nil, nil, nil)
 
 	t.Run("默认配置下不暴露 end_session 且标准暴露 revocation", func(t *testing.T) {
 		viper.Set("idp.enable_slo", false)
@@ -422,7 +424,7 @@ func TestService_ExchangeToken_ClientCredentials(t *testing.T) {
 
 	audit.EXPECT().RecordOperation(gomock.Any(), gomock.Any()).Return(nil).AnyTimes()
 
-	svc := NewService(repo, nil, nil, nil, km, audit)
+	svc := NewService(repo, nil, nil, nil, nil, km, audit)
 
 	res, err := svc.ExchangeToken(context.Background(), domain.TokenRequest{
 		GrantType:    "client_credentials",
@@ -544,7 +546,7 @@ func TestService_IntrospectToken_TableDriven(t *testing.T) {
 
 			tc.setupMock(repo, cache)
 
-			svc := NewService(repo, nil, nil, cache, km, nil)
+			svc := NewService(repo, nil, nil, nil, cache, km, nil)
 			res, err := svc.IntrospectToken(context.Background(), tc.req)
 
 			if tc.expectedErr != nil {
@@ -575,26 +577,95 @@ func TestVerifyAccessTokenChecksAccountVersion(t *testing.T) {
 	require.NoError(t, err)
 
 	testCases := []struct {
-		name        string
-		version     int64
-		resolverErr error
-		wantErr     error
+		name      string
+		version   int64
+		status    domain.Status
+		lookupErr error
+		wantErr   error
 	}{
 		{name: "版本一致", version: 1},
 		{name: "重新启用后旧令牌仍失效", version: 2, wantErr: errs.ErrSessionInactive},
-		{name: "停用账号拒绝令牌", resolverErr: errs.ErrUserDisabled, wantErr: errs.ErrUserDisabled},
+		{name: "停用账号拒绝令牌", status: domain.StatusDisable, wantErr: errs.ErrUserDisabled},
+		{name: "已删除账号拒绝令牌", lookupErr: gorm.ErrRecordNotFound, wantErr: errs.ErrSessionInactive},
 	}
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			ctrl := gomock.NewController(t)
 			cache := cachemocks.NewMockIOidcCache(ctrl)
-			resolver := claimsmocks.NewMockIClaimsResolver(ctrl)
+			users := repomocks.NewMockIUserRepository(ctrl)
 			cache.EXPECT().IsTokenRevoked(gomock.Any(), accessToken).Return(false, nil)
-			resolver.EXPECT().Resolve(gomock.Any(), claims.IdentityRef{UserID: 7, TenantID: 3}, gomock.Any()).
-				Return(claims.Claims{Version: tc.version}, tc.resolverErr)
-			svc := NewService(nil, resolver, nil, cache, km, nil)
+			users.EXPECT().ReadCredentialState(gomock.Any(), int64(7)).
+				Return(domain.CredentialState{Version: tc.version, Status: tc.status}, tc.lookupErr)
+			svc := NewService(nil, users, nil, nil, cache, km, nil)
 			_, err := svc.VerifyAccessToken(context.Background(), accessToken)
 			require.ErrorIs(t, err, tc.wantErr)
+		})
+	}
+}
+
+// TestGetUserInfoResolvesIdentityOnce 锁定 userinfo 的解析成本与失败分层：
+// 账号实体只解析一次，且只有确定性结论才被翻译成凭据失效。
+func TestGetUserInfoResolvesIdentityOnce(t *testing.T) {
+	km := newTestKeyManager(t)
+	accessToken, err := km.SignJWT(domain.IDTokenClaims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   "7",
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute)),
+		},
+		TenantID: 3,
+		Version:  1,
+	})
+	require.NoError(t, err)
+
+	testCases := []struct {
+		wantRoles []string
+		findErr   error
+		user      domain.User
+		wantErr   error
+		name      string
+	}{
+		{
+			name:      "一次完整身份查询返回资料和角色",
+			user:      domain.User{ID: 7, Username: "alice", Status: domain.StatusActive, Version: 1},
+			wantRoles: []string{"dev"},
+		},
+		{
+			name:    "已启用账号拒绝旧版本令牌",
+			user:    domain.User{ID: 7, Username: "alice", Status: domain.StatusActive, Version: 2},
+			wantErr: errs.ErrSessionInactive,
+		},
+		{
+			name:    "账号已停用属于确定性拒绝",
+			user:    domain.User{ID: 7, Username: "alice", Status: domain.StatusDisable, Version: 1},
+			wantErr: errs.ErrUserDisabled,
+		},
+		{
+			name:    "账号已注销翻译成凭据失效而非服务故障",
+			findErr: gorm.ErrRecordNotFound,
+			wantErr: errs.ErrSessionInactive,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			userRepo := repomocks.NewMockIUserRepository(ctrl)
+			permSvc := permissionmocks.NewMockIPermissionService(ctrl)
+			cache := cachemocks.NewMockIOidcCache(ctrl)
+			cache.EXPECT().IsTokenRevoked(gomock.Any(), accessToken).Return(false, nil)
+			userRepo.EXPECT().FindById(gomock.Any(), int64(7)).Return(tc.user, tc.findErr).Times(1)
+			if tc.wantErr == nil {
+				permSvc.EXPECT().GetRolesForUser(gomock.Any(), "alice").Return(tc.wantRoles, nil)
+			}
+
+			svc := NewService(nil, userRepo, claims.NewClaimsResolver(userRepo, permSvc), nil, cache, km, nil)
+			info, err := svc.GetUserInfo(context.Background(), accessToken)
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, "7", info.Subject)
+			assert.Equal(t, tc.wantRoles, info.Roles)
 		})
 	}
 }

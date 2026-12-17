@@ -2,12 +2,14 @@ package claims
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/errs"
 	"github.com/Duke1616/eiam/internal/repository"
 	"github.com/Duke1616/eiam/internal/service/permission"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
+	"gorm.io/gorm"
 )
 
 // IdentityRef 身份凭证摘要
@@ -33,8 +35,9 @@ type IClaimsResolver interface {
 
 // resolveOptions 行为配置项（零值即安全默认：加载角色、无预置数据）
 type resolveOptions struct {
-	skipRoles bool         // 跳过多租户角色查询（默认 false）
-	user      *domain.User // 预置完整用户实体，跳过 userRepo.FindById
+	expectedVersion *int64
+	skipRoles       bool         // 跳过多租户角色查询（默认 false）
+	user            *domain.User // 预置完整用户实体，跳过 userRepo.FindById
 }
 
 // ResolveOption 行为选项函数
@@ -43,6 +46,11 @@ type ResolveOption func(*resolveOptions)
 // WithoutRoles 跳过角色查询（适合仅需基础身份信息的场景）
 func WithoutRoles() ResolveOption {
 	return func(o *resolveOptions) { o.skipRoles = true }
+}
+
+// WithExpectedVersion 校验令牌版本后才加载角色，避免为已失效的身份解析授权。
+func WithExpectedVersion(version int64) ResolveOption {
+	return func(o *resolveOptions) { o.expectedVersion = &version }
 }
 
 // WithUser 预置已持有的用户实体（跳过 userRepo.FindById，适合已验票且持有完整实体的场景）
@@ -74,6 +82,10 @@ func (r *claimsResolver) Resolve(ctx context.Context, ref IdentityRef, opts ...R
 
 	user, err := r.resolveUser(ctx, ref, o)
 	if err != nil {
+		// 账号已被注销属于凭据失效；若不收敛，协议端点会把 gorm 哨兵当成服务故障对外回 5xx
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return Claims{}, errs.ErrSessionInactive
+		}
 		return Claims{}, err
 	}
 
@@ -81,6 +93,9 @@ func (r *claimsResolver) Resolve(ctx context.Context, ref IdentityRef, opts ...R
 		return Claims{}, errs.ErrUserDisabled
 	}
 
+	if o.expectedVersion != nil && user.Version != *o.expectedVersion {
+		return Claims{}, errs.ErrSessionInactive
+	}
 	roles, err := r.resolveRoles(ctx, user.Username, o)
 	if err != nil {
 		return Claims{}, err

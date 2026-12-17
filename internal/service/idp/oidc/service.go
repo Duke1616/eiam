@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
@@ -23,6 +24,7 @@ import (
 	"github.com/go-jose/go-jose/v4"
 	"github.com/samber/lo"
 	"github.com/spf13/viper"
+	"gorm.io/gorm"
 )
 
 // AuthorizeRequest 授权码发起请求参数
@@ -79,6 +81,7 @@ type IService = IOidcService
 
 type service struct {
 	repo           repository.IApplicationRepository
+	userRepo       repository.IUserRepository
 	claimsResolver claims.IClaimsResolver
 	tenantSvc      tenant.ITenantService
 	cache          cache.IOidcCache
@@ -90,6 +93,7 @@ type service struct {
 // NewService 构造 IdP 协议服务实例
 func NewService(
 	repo repository.IApplicationRepository,
+	userRepo repository.IUserRepository,
 	claimsResolver claims.IClaimsResolver,
 	tenantSvc tenant.ITenantService,
 	cache cache.IOidcCache,
@@ -98,6 +102,7 @@ func NewService(
 ) IOidcService {
 	s := &service{
 		repo:           repo,
+		userRepo:       userRepo,
 		claimsResolver: claimsResolver,
 		tenantSvc:      tenantSvc,
 		cache:          cache,
@@ -400,52 +405,67 @@ func (s *service) IntrospectToken(ctx context.Context, req domain.TokenIntrospec
 
 // VerifyAccessToken 校验 OIDC Access Token（含吊销检查与公钥验签）并返回标准身份声明
 func (s *service) VerifyAccessToken(ctx context.Context, tokenString string) (domain.IDTokenClaims, error) {
+	tokenClaims, err := s.verifyToken(ctx, tokenString)
+	if err != nil {
+		return domain.IDTokenClaims{}, err
+	}
+	uid, parseErr := strconv.ParseInt(tokenClaims.Subject, 10, 64)
+	if tokenClaims.ClientCredentials || parseErr != nil || uid <= 0 {
+		return tokenClaims, nil
+	}
+
+	state, err := s.userRepo.ReadCredentialState(ctx, uid)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.IDTokenClaims{}, errs.ErrSessionInactive
+	}
+	if err != nil {
+		return domain.IDTokenClaims{}, fmt.Errorf("校验令牌所属账号: %w", err)
+	}
+	if (domain.User{Status: state.Status}).IsDisabled() {
+		return domain.IDTokenClaims{}, errs.ErrUserDisabled
+	}
+	if state.Version != tokenClaims.Version {
+		return domain.IDTokenClaims{}, errs.ErrSessionInactive
+	}
+	return tokenClaims, nil
+}
+
+// verifyToken 共用签名和吊销检查，允许 UserInfo 用一次完整身份查询完成版本校验。
+func (s *service) verifyToken(ctx context.Context, tokenString string) (domain.IDTokenClaims, error) {
 	revoked, err := s.cache.IsTokenRevoked(ctx, tokenString)
 	if err != nil {
 		return domain.IDTokenClaims{}, fmt.Errorf("查询令牌吊销状态: %w", err)
 	}
 	if revoked {
-		return domain.IDTokenClaims{}, fmt.Errorf("token 已被撤销")
+		return domain.IDTokenClaims{}, fmt.Errorf("token 已被撤销: %w", errs.ErrInvalidToken)
 	}
 
 	var tokenClaims domain.IDTokenClaims
 	if _, err = s.km.VerifyJWT(tokenString, &tokenClaims); err != nil {
-		return domain.IDTokenClaims{}, fmt.Errorf("令牌无效或已过期: %w", err)
-	}
-	uid, parseErr := strconv.ParseInt(tokenClaims.Subject, 10, 64)
-	if !tokenClaims.ClientCredentials && parseErr == nil && uid > 0 {
-		current, err := s.claimsResolver.Resolve(ctx, claims.IdentityRef{
-			UserID: uid, TenantID: tokenClaims.TenantID,
-		}, claims.WithoutRoles())
-		if err != nil {
-			return domain.IDTokenClaims{}, fmt.Errorf("校验令牌所属账号: %w", err)
-		}
-		if current.Version != tokenClaims.Version {
-			return domain.IDTokenClaims{}, errs.ErrSessionInactive
-		}
+		return domain.IDTokenClaims{}, fmt.Errorf("令牌无效或已过期: %w", errs.ErrInvalidToken)
 	}
 	return tokenClaims, nil
 }
 
-// GetUserInfo 解析令牌并返回标准用户信息
+// GetUserInfo 解析令牌并返回标准用户信息。
 func (s *service) GetUserInfo(ctx context.Context, tokenString string) (*domain.OidcUserInfo, error) {
-	tokenClaims, err := s.VerifyAccessToken(ctx, tokenString)
+	tokenClaims, err := s.verifyToken(ctx, tokenString)
 	if err != nil {
 		return nil, err
 	}
-
 	userID, _ := strconv.ParseInt(tokenClaims.Subject, 10, 64)
-
-	// 绑定 Token 所在租户空间，获取该租户下的最新标准化身份声明并输出 UserInfo
+	var opts []claims.ResolveOption
+	if !tokenClaims.ClientCredentials && userID > 0 {
+		opts = append(opts, claims.WithExpectedVersion(tokenClaims.Version))
+	}
 	userClaims, err := s.claimsResolver.Resolve(ctx, claims.IdentityRef{
 		TenantID: tokenClaims.TenantID,
 		UserID:   userID,
 		Username: tokenClaims.PreferredUsername,
-	})
+	}, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("解析用户身份声明失败: %w", err)
 	}
-
 	return userClaims.ToOidcUserInfo(), nil
 }
 
