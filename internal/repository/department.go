@@ -11,6 +11,8 @@ import (
 )
 
 // IDepartmentRepository 部门仓储接口
+//
+//go:generate mockgen -package=repomocks -destination=./mocks/department.mock.go github.com/Duke1616/eiam/internal/repository IDepartmentRepository
 type IDepartmentRepository interface {
 	// Create 创建部门
 	Create(ctx context.Context, d domain.Department) (int64, error)
@@ -32,6 +34,8 @@ type IDepartmentRepository interface {
 	BindUsers(ctx context.Context, deptID int64, userIDs []int64) error
 	// UnbindUsers 批量将用户从部门解绑
 	UnbindUsers(ctx context.Context, deptID int64, userIDs []int64) error
+	// RemoveUserFromAllDepartments 跨租户移除该用户的全部部门成员关系
+	RemoveUserFromAllDepartments(ctx context.Context, userID int64) error
 	// ListMembers 分页查询部门成员列表，支持按关键字过滤
 	ListMembers(ctx context.Context, deptID int64, offset, limit int64, keyword string) ([]domain.User, int64, error)
 	// CountMembers 获取部门成员数量
@@ -116,6 +120,10 @@ func (repo *departmentRepository) BindUsers(ctx context.Context, deptID int64, u
 
 func (repo *departmentRepository) UnbindUsers(ctx context.Context, deptID int64, userIDs []int64) error {
 	return repo.dao.UnbindUsers(ctx, deptID, userIDs)
+}
+
+func (repo *departmentRepository) RemoveUserFromAllDepartments(ctx context.Context, userID int64) error {
+	return repo.dao.DeleteMembersByUser(ctx, userID)
 }
 
 func (repo *departmentRepository) ListMembers(ctx context.Context, deptID int64, offset, limit int64, keyword string) ([]domain.User, int64, error) {

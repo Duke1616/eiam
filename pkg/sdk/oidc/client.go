@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"time"
 
 	"github.com/go-resty/resty/v2"
@@ -58,6 +59,9 @@ func (c *oidcClient) userInfo(ctx context.Context, accessToken string) (userInfo
 	resp, err := c.http.R().SetContext(ctx).SetAuthToken(accessToken).Get("/userinfo")
 	if err != nil {
 		return user, fmt.Errorf("请求 userinfo 失败: %w", err)
+	}
+	if resp.StatusCode() == http.StatusUnauthorized || resp.StatusCode() == http.StatusForbidden {
+		return user, errInvalidSession
 	}
 	if !resp.IsSuccess() {
 		return user, fmt.Errorf("userinfo 返回异常: status=%d", resp.StatusCode())

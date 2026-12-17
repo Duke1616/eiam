@@ -41,6 +41,22 @@ func (m *MockIPolicyCache) EXPECT() *MockIPolicyCacheMockRecorder {
 	return m.recorder
 }
 
+// BatchGetAttachedCodes mocks base method.
+func (m *MockIPolicyCache) BatchGetAttachedCodes(ctx context.Context, tid int64, subjects []domain.Subject) (map[string][]string, []domain.Subject, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "BatchGetAttachedCodes", ctx, tid, subjects)
+	ret0, _ := ret[0].(map[string][]string)
+	ret1, _ := ret[1].([]domain.Subject)
+	ret2, _ := ret[2].(error)
+	return ret0, ret1, ret2
+}
+
+// BatchGetAttachedCodes indicates an expected call of BatchGetAttachedCodes.
+func (mr *MockIPolicyCacheMockRecorder) BatchGetAttachedCodes(ctx, tid, subjects any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BatchGetAttachedCodes", reflect.TypeOf((*MockIPolicyCache)(nil).BatchGetAttachedCodes), ctx, tid, subjects)
+}
+
 // DeleteAttached mocks base method.
 func (m *MockIPolicyCache) DeleteAttached(ctx context.Context, tid int64, subType, subCode string) error {
 	m.ctrl.T.Helper()
@@ -67,6 +83,20 @@ func (m *MockIPolicyCache) DeleteAttachedBySubjects(ctx context.Context, tid int
 func (mr *MockIPolicyCacheMockRecorder) DeleteAttachedBySubjects(ctx, tid, subjects any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteAttachedBySubjects", reflect.TypeOf((*MockIPolicyCache)(nil).DeleteAttachedBySubjects), ctx, tid, subjects)
+}
+
+// DeleteAttachedForAllTenants mocks base method.
+func (m *MockIPolicyCache) DeleteAttachedForAllTenants(ctx context.Context, subType, subCode string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteAttachedForAllTenants", ctx, subType, subCode)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteAttachedForAllTenants indicates an expected call of DeleteAttachedForAllTenants.
+func (mr *MockIPolicyCacheMockRecorder) DeleteAttachedForAllTenants(ctx, subType, subCode any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteAttachedForAllTenants", reflect.TypeOf((*MockIPolicyCache)(nil).DeleteAttachedForAllTenants), ctx, subType, subCode)
 }
 
 // DeletePoliciesByCodes mocks base method.

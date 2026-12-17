@@ -10,11 +10,18 @@ import (
 
 // IPersonalTokenDAO 个人 API Token 持久化接口
 type IPersonalTokenDAO interface {
+	// Create 在当前租户为指定用户创建令牌，只持久化校验用的摘要。
 	Create(ctx context.Context, pt PersonalToken) (int64, error)
+	// FindByTokenHash 按摘要定位令牌，供尚未建立租户上下文的鉴权入口使用。
 	FindByTokenHash(ctx context.Context, tokenHash string) (PersonalToken, error)
+	// ListByUser 列出用户在当前租户拥有的令牌。
 	ListByUser(ctx context.Context, userID int64) ([]PersonalToken, error)
+	// UpdateStatus 按当前租户和令牌所有者限定状态更新范围。
 	UpdateStatus(ctx context.Context, id, userID int64, status uint8) error
+	// Delete 按当前租户和令牌所有者删除单个令牌。
 	Delete(ctx context.Context, id, userID int64) error
+	// DeleteByUser 跨租户清除该用户的全部个人令牌
+	DeleteByUser(ctx context.Context, userID int64) error
 }
 
 type personalTokenDAO struct {
@@ -56,7 +63,7 @@ func (d *personalTokenDAO) FindByTokenHash(ctx context.Context, tokenHash string
 	// 认证阶段尚未确立租户上下文，显式提权反查 Token 对应的真实租户与主体
 	ctx = gormx.IgnoreTenantContext(ctx)
 	var pt PersonalToken
-	err := d.db.WithContext(ctx).Where("token_hash = ?", tokenHash).First(&pt).Error
+	err := transactionDB(ctx, d.db).Where("token_hash = ?", tokenHash).First(&pt).Error
 	return pt, err
 }
 
@@ -88,6 +95,7 @@ func (d *personalTokenDAO) UpdateStatus(ctx context.Context, id, userID int64, s
 func (d *personalTokenDAO) Delete(ctx context.Context, id, userID int64) error {
 	res := d.db.WithContext(ctx).
 		Where("id = ? AND user_id = ?", id, userID).
+		// Delete 按当前租户和令牌所有者删除单个令牌。
 		Delete(&PersonalToken{})
 	if res.Error != nil {
 		return res.Error
@@ -96,4 +104,10 @@ func (d *personalTokenDAO) Delete(ctx context.Context, id, userID int64) error {
 		return gorm.ErrRecordNotFound
 	}
 	return nil
+}
+
+// DeleteByUser 删除账号时使用，必须显式提权跨租户清理，否则残留令牌仍可用于 API 访问
+func (d *personalTokenDAO) DeleteByUser(ctx context.Context, userID int64) error {
+	ctx = gormx.IgnoreTenantContext(ctx)
+	return transactionDB(ctx, d.db).Where("user_id = ?", userID).Delete(&PersonalToken{}).Error
 }

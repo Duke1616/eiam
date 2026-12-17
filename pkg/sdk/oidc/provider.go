@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"time"
 
 	"github.com/ecodeclub/ginx/gctx"
@@ -60,7 +61,7 @@ func (p *sessionProvider) Get(ctx *gctx.Context) (session.Session, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, err := sessionToken(ctx.Request.Context(), sess, accessTokenKey); err != nil {
+	if _, err := p.accessToken(ctx.Request.Context(), sess); err != nil {
 		return nil, err
 	}
 	return sess, nil
@@ -114,19 +115,30 @@ func (p *sessionProvider) Destroy(ctx *gctx.Context) error {
 	return nil
 }
 
+// accessToken 对尚未过期的令牌也查询 EIAM，使账号停用能在接入方的下一次请求生效。
 func (p *sessionProvider) accessToken(ctx context.Context, sess session.Session) (string, error) {
 	if err := p.refreshIfExpired(ctx, sess); err != nil {
 		return "", err
 	}
-	return sessionToken(ctx, sess, accessTokenKey)
+	token, err := sessionToken(ctx, sess, accessTokenKey)
+	if err != nil {
+		return "", err
+	}
+	identity, err := p.client.userInfo(ctx, token)
+	if err != nil {
+		return "", err
+	}
+	claims := sess.Claims()
+	tenantID, _ := claims.Get("tenant_id").AsInt64()
+	if claims.Uid <= 0 || tenantID <= 0 || identity.Subject != strconv.FormatInt(claims.Uid, 10) || identity.TenantID != tenantID {
+		return "", errInvalidSession
+	}
+	return token, nil
 }
 
 func (p *sessionProvider) RenewAccessToken(c *gctx.Context) error {
-	sess, err := p.Get(c)
-	if err != nil {
-		return err
-	}
-	return p.refreshIfExpired(c.Request.Context(), sess)
+	_, err := p.Get(c)
+	return err
 }
 
 func (p *sessionProvider) refreshIfExpired(ctx context.Context, sess session.Session) error {

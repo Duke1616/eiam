@@ -5,9 +5,10 @@ import "context"
 type Status uint8
 
 const (
-	StatusUnknown Status = 0
-	StatusActive  Status = 1
-	StatusDisable Status = 2
+	StatusUnknown  Status = 0
+	StatusActive   Status = 1
+	StatusDisable  Status = 2
+	StatusDeleting Status = 3
 )
 
 func (s Status) String() string {
@@ -16,6 +17,8 @@ func (s Status) String() string {
 		return "active"
 	case StatusDisable:
 		return "disable"
+	case StatusDeleting:
+		return "deleting"
 	default:
 		return "unknown"
 	}
@@ -47,18 +50,19 @@ func (s Source) String() string {
 
 // User 全局主账户
 type User struct {
-	ID          int64
-	Username    string
-	Password    string
-	Email       string
-	Status      Status
-	Source      Source
-	MfaType     string
-	MfaSecret   string
+	ID                 int64
+	Username           string
+	Password           string
+	Email              string
+	Status             Status
+	Source             Source
+	MfaType            string
+	MfaSecret          string
 	Ctime              int64
 	Utime              int64
 	LastLoginAt        int64
 	LastActiveTenantID int64
+	Version            int64
 
 	// 各司其职：侧写资料归公司
 	Profile UserProfile
@@ -73,7 +77,19 @@ func (u User) IsActive() bool {
 
 // IsDisabled 判断用户是否已被管理员禁用
 func (u User) IsDisabled() bool {
-	return u.Status == StatusDisable
+	return u.Status == StatusDisable || u.Status == StatusDeleting
+}
+
+// CredentialState 账号凭据与状态快照，用于高频会话及令牌校验
+type CredentialState struct {
+	Username string `json:"username"`
+	Status   Status `json:"status"`
+	Version  int64  `json:"version"`
+}
+
+// IsDisabled 判断账号是否处于停用或删除中状态
+func (s CredentialState) IsDisabled() bool {
+	return s.Status == StatusDisable || s.Status == StatusDeleting
 }
 
 // DisplayName 返回用户的友好展示名称 (优先昵称，回退用户名)
@@ -164,6 +180,11 @@ type FeishuInfo struct {
 // LoginResult 登录结果：封装认证后的用户信息与可用租户空间
 // TenantID != 0 → 单租户，直接颁发正式 JWT
 // TenantID == 0 → 多租户，前端从 Tenants 列表选择后调 SwitchTenant
+type MfaChallenge struct {
+	UserID  int64 `json:"user_id"`
+	Version int64 `json:"version"`
+}
+
 type LoginResult struct {
 	User     User
 	TenantID int64

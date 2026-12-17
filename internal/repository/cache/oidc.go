@@ -24,6 +24,8 @@ const (
 )
 
 // IOidcCache OIDC 认证状态与元数据缓存接口
+//
+//go:generate mockgen -package=cachemocks -destination=./mocks/oidc.mock.go github.com/Duke1616/eiam/internal/repository/cache IOidcCache
 type IOidcCache interface {
 	// SaveAuthCodeContext 缓存授权码会话数据 (包含用户ID、客户端ID、Scope等)
 	SaveAuthCodeContext(ctx context.Context, code string, data []byte) error
@@ -39,6 +41,8 @@ type IOidcCache interface {
 	SaveRefreshToken(ctx context.Context, token string, data []byte) error
 	// GetRefreshToken 获取 RefreshToken 会话数据
 	GetRefreshToken(ctx context.Context, token string) ([]byte, error)
+	// RotateRefreshToken 原子替换旧令牌，返回 false 表示已被消费或吊销。
+	RotateRefreshToken(ctx context.Context, userID, oldToken, newToken string, expected, next []byte) (bool, error)
 	// DeleteRefreshToken 删除指定的 RefreshToken
 	DeleteRefreshToken(ctx context.Context, token string) error
 	// RevokeToken 将已吊销的 Token 写入黑名单
@@ -113,6 +117,35 @@ func (c *oidcCache) GetRefreshToken(ctx context.Context, token string) ([]byte, 
 		return nil, fmt.Errorf("refresh token not found")
 	}
 	return bytes, err
+}
+
+// 比较客户端已校验的旧会话，避免并发续期覆盖或绕过撤销。
+var rotateRefreshToken = redis.NewScript(`
+	local old = redis.call("GET", KEYS[1])
+	if not old or old ~= ARGV[1] then
+		return 0
+	end
+	local indexType = redis.call("TYPE", KEYS[3]).ok
+	if indexType ~= "none" and indexType ~= "set" then
+		return redis.error_reply("invalid refresh token index type")
+	end
+	if not redis.call("SET", KEYS[2], ARGV[2], "PX", ARGV[3], "NX") then
+		return redis.error_reply("refresh token already exists")
+	end
+	redis.call("DEL", KEYS[1])
+	redis.call("SADD", KEYS[3], ARGV[5])
+	redis.call("SREM", KEYS[3], ARGV[4])
+	redis.call("PEXPIRE", KEYS[3], ARGV[3])
+	return 1
+`)
+
+func (c *oidcCache) RotateRefreshToken(ctx context.Context, userID, oldToken, newToken string, expected, next []byte) (bool, error) {
+	keys := []string{refreshTokenPrefix + oldToken, refreshTokenPrefix + newToken, userRefreshTokensPrefix + userID}
+	result, err := rotateRefreshToken.Run(ctx, c.cmd, keys, expected, next, refreshTokenTTL.Milliseconds(), oldToken, newToken).Int()
+	if err != nil {
+		return false, fmt.Errorf("执行刷新令牌轮转: %w", err)
+	}
+	return result == 1, nil
 }
 
 func (c *oidcCache) DeleteRefreshToken(ctx context.Context, token string) error {

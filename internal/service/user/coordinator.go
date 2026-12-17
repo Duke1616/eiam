@@ -126,10 +126,19 @@ func (c *authCoordinator) Authenticate(ctx context.Context, authType string, pay
 		}
 	}
 
+	// 停用闸门放在身份关联之后：外部身份源回传的状态不能覆盖平台侧的停用决定
+	if err = ensureActive(user); err != nil {
+		c.recordAuthFailure(ctx, authType, payload, err)
+		return domain.LoginResult{}, err
+	}
+
 	// MFA 挑战决策
 	if strategy.SupportsMFA() && user.MfaType != "" {
 		challengeToken := uuid.New().String()
-		_ = c.repo.SetMfaToken(ctx, challengeToken, user.ID)
+		challenge := domain.MfaChallenge{UserID: user.ID, Version: user.Version}
+		if err = c.repo.SetMfaToken(ctx, challengeToken, challenge); err != nil {
+			return domain.LoginResult{}, fmt.Errorf("保存 MFA 挑战失败: %w", err)
+		}
 		return domain.LoginResult{
 			User:        user,
 			AuthType:    authType,
@@ -144,16 +153,26 @@ func (c *authCoordinator) Authenticate(ctx context.Context, authType string, pay
 
 // ResolveMfaChallenge 校验 MFA 挑战验证码并恢复登入流水线
 func (c *authCoordinator) ResolveMfaChallenge(ctx context.Context, token, code string) (domain.LoginResult, error) {
-	userID, err := c.repo.GetMfaToken(ctx, token)
+	challenge, err := c.repo.GetMfaToken(ctx, token)
 	if err != nil {
 		c.recordAuthFailure(ctx, "mfa", "", errs.ErrMfaTokenNotFound)
 		return domain.LoginResult{}, errs.ErrMfaTokenNotFound
 	}
 
-	u, err := c.repo.FindById(ctx, userID)
+	u, err := c.repo.FindById(ctx, challenge.UserID)
 	if err != nil {
 		c.recordAuthFailure(ctx, "mfa", "", err)
 		return domain.LoginResult{}, err
+	}
+
+	// MFA 挑战期间账号可能被停用，必须在出单前重新过一遍停用闸门
+	if err = ensureActive(u); err != nil {
+		c.recordAuthFailure(ctx, "mfa", u.Username, err)
+		return domain.LoginResult{}, err
+	}
+
+	if u.Version != challenge.Version {
+		return domain.LoginResult{}, errs.ErrMfaTokenNotFound
 	}
 
 	if c.cm == nil {
@@ -299,6 +318,14 @@ func extractUsernameFromPayload(payload any) string {
 	return ""
 }
 
+// ensureActive 停用闸门：账号一旦被管理员停用，任何认证方式都不允许再出单
+func ensureActive(user domain.User) error {
+	if user.IsDisabled() {
+		return errs.ErrUserDisabled
+	}
+	return nil
+}
+
 // friendlyAuthFailReason 将底层哨兵错误转换为清晰易读的安全审计原因
 func friendlyAuthFailReason(err error) string {
 	if err == nil {
@@ -309,6 +336,8 @@ func friendlyAuthFailReason(err error) string {
 		return "账号或密码错误"
 	case errors.Is(err, errs.ErrUserLocked):
 		return "账号已被锁定"
+	case errors.Is(err, errs.ErrUserDisabled):
+		return "账号已被停用"
 	case errors.Is(err, errs.ErrUserNotLinked):
 		return "外部账号未绑定"
 	case errors.Is(err, errs.ErrMfaAttemptsExhausted):

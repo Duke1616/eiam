@@ -91,6 +91,10 @@ func (h *authCodeGrantHandler) Handle(ctx context.Context, req domain.TokenReque
 		return nil, fmt.Errorf("解析用户身份声明失败: %w", err)
 	}
 
+	if userClaims.Version != authCode.Version {
+		return nil, errs.ErrSessionInactive
+	}
+
 	// 5. 统一签发 AccessToken 与 IDToken
 	accessToken, idToken, err := IssueTokenPair(h.signer, TokenPayload{
 		IssuerURL: issuerURL,
@@ -106,19 +110,28 @@ func (h *authCodeGrantHandler) Handle(ctx context.Context, req domain.TokenReque
 	var refreshToken string
 	if app.IsGrantTypeAllowed("refresh_token") {
 		refreshToken, err = GenerateRandomString(32)
-		if err == nil {
-			session := domain.RefreshTokenSession{
-				RefreshToken: refreshToken,
-				ClientID:     app.ClientID,
-				UserID:       authCode.UserID,
-				Username:     authCode.Username,
-				TenantID:     authCode.TenantID,
-				Scopes:       authCode.Scopes,
-				CreatedAt:    time.Now().Unix(),
-			}
-			sessBytes, _ := json.Marshal(session)
-			_ = h.cache.SaveRefreshToken(ctx, refreshToken, sessBytes)
-			_ = h.cache.TrackUserRefreshToken(ctx, strconv.FormatInt(authCode.UserID, 10), refreshToken)
+		if err != nil {
+			return nil, fmt.Errorf("生成刷新令牌: %w", err)
+		}
+		session := domain.RefreshTokenSession{
+			RefreshToken: refreshToken,
+			ClientID:     app.ClientID,
+			UserID:       authCode.UserID,
+			Version:      userClaims.Version,
+			Username:     authCode.Username,
+			TenantID:     authCode.TenantID,
+			Scopes:       authCode.Scopes,
+			CreatedAt:    time.Now().Unix(),
+		}
+		sessBytes, err := json.Marshal(session)
+		if err != nil {
+			return nil, fmt.Errorf("序列化刷新会话: %w", err)
+		}
+		if err = h.cache.SaveRefreshToken(ctx, refreshToken, sessBytes); err != nil {
+			return nil, fmt.Errorf("保存刷新会话: %w", err)
+		}
+		if err = h.cache.TrackUserRefreshToken(ctx, strconv.FormatInt(authCode.UserID, 10), refreshToken); err != nil {
+			return nil, fmt.Errorf("登记刷新令牌: %w", err)
 		}
 	}
 

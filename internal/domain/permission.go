@@ -168,6 +168,7 @@ type ResourceBinding struct {
 // PermissionProvider 定义了逻辑权限能力项的供应接口
 // 用于实现模块化资产自声明 (Solution B: Handler-Based Self-Registration)
 type PermissionProvider interface {
+	// ProvidePermissions 提供模块的权限声明供启动时注册与同步。
 	ProvidePermissions() []Permission
 }
 

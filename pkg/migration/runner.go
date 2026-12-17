@@ -31,10 +31,15 @@ type MigrationRecord struct {
 
 // IRecordStore 定义了迁移历史记录的存储层接口
 type IRecordStore interface {
+	// AutoMigrate 初始化迁移记录表结构。
 	AutoMigrate(ctx context.Context) error
+	// Get 读取指定任务此前保存的迁移记录。
 	Get(ctx context.Context, name string) (*MigrationRecord, error)
+	// Delete 删除指定任务的历史记录，允许该任务重新执行。
 	Delete(ctx context.Context, name string) error
+	// Save 持久化本次迁移的统计与执行状态。
 	Save(ctx context.Context, record *MigrationRecord) error
+	// Clear 删除迁移历史记录。
 	Clear(ctx context.Context) error
 }
 

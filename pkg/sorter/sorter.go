@@ -13,7 +13,9 @@ const (
 
 // Sortable 可排序元素接口
 type Sortable interface {
+	// GetID 提供排序更新所需的稳定实体标识。
 	GetID() int64
+	// GetSortKey 提供比较排序位置所需的键。
 	GetSortKey() int64
 }
 

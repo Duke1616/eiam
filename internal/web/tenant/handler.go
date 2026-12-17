@@ -11,6 +11,7 @@ import (
 	"github.com/Duke1616/eiam/pkg/contract/model"
 	"github.com/Duke1616/eiam/pkg/contract/permission"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
+	"github.com/Duke1616/eiam/pkg/sessionx"
 	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/Duke1616/eiam/pkg/web/middleware"
 	"github.com/ecodeclub/ginx"
@@ -127,23 +128,23 @@ func (h *Handler) SwitchTenant(ctx *ginx.Context, req SwitchTenantReq, sess sess
 		return ErrTenantAccess, err
 	}
 
-	// 2. 显式销毁旧 Session，防范令牌重放
-	_ = sess.Destroy(ctx.Context)
+	// 2. 显式销毁旧 Session 并从活跃索引吊销，防范令牌重放
+	if err = sessionx.Destroy(ctx); err != nil {
+		return ErrTenantSwitch, err
+	}
 
 	// 3. 重签正式 Session 并注入新租户身份
-	_, sErr := session.NewSessionBuilder(ctx, uid).
-		SetJwtData(map[string]string{
+	_, err = sessionx.Issue(ctx, uid, sessionx.Version(sess.Claims()),
+		map[string]string{
 			"tenant_id": strconv.FormatInt(targetTid, 10),
 			"username":  username,
-		}).
-		SetSessData(map[string]any{
+		},
+		map[string]any{
 			"tenant_id": targetTid,
 			"username":  username,
-		}).
-		Build()
-
-	if sErr != nil {
-		err = sErr
+		},
+	)
+	if err != nil {
 		return ErrTenantSwitch, err
 	}
 

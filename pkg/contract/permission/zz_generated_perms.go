@@ -207,6 +207,23 @@ var Role = struct {
 	ViewRolePolicies: "iam:role:view_role_policies",
 }
 
+// Service 服务接入管理
+var Service = struct {
+	Module        string
+	Add           string // 注册外部服务 [租户级]
+	Delete        string // 删除外部服务 [租户级]
+	Edit          string // 更新外部服务 [租户级]
+	GenerateToken string // 签发服务令牌 [租户级]
+	View          string // 服务目录列表 [租户级]
+}{
+	Module:        "iam:service",
+	Add:           "iam:service:add",
+	Delete:        "iam:service:delete",
+	Edit:          "iam:service:edit",
+	GenerateToken: "iam:service:generate_token",
+	View:          "iam:service:view",
+}
+
 // Tenant 租户管理
 var Tenant = struct {
 	Module        string
@@ -246,13 +263,16 @@ var Tenant = struct {
 var User = struct {
 	Module           string
 	Add              string // 创建用户 [租户级]
-	BatchDelete      string // 批量删除用户 [租户级]
-	Delete           string // 删除用户 [租户级]
+	BatchDelete      string // 批量删除用户 [系统级]
+	Delete           string // 删除用户 [系统级]
+	Disable          string // 停用用户 [系统级]
 	Edit             string // 修改用户 [租户级]
+	Enable           string // 启用用户 [系统级]
 	Get              string // 用户详情 [租户级]
 	LdapRefresh      string // 刷新 LDAP 缓存 [租户级 · 子级]
 	LdapSearch       string // 搜索 LDAP [租户级 · 子级]
 	LdapSync         string // 同步 LDAP [租户级 · 子级]
+	Linkage          string // 停用联动预览 [系统级]
 	Logout           string // 退出登录 [租户级 · 静默]
 	ManageIdentity   string // 治理外部身份 [租户级]
 	Profile          string // 个人信息 [租户级 · 静默]
@@ -267,11 +287,14 @@ var User = struct {
 	Add:              "iam:user:add",
 	BatchDelete:      "iam:user:batch_delete",
 	Delete:           "iam:user:delete",
+	Disable:          "iam:user:disable",
 	Edit:             "iam:user:edit",
+	Enable:           "iam:user:enable",
 	Get:              "iam:user:get",
 	LdapRefresh:      "iam:user.ldap:refresh",
 	LdapSearch:       "iam:user.ldap:search",
 	LdapSync:         "iam:user.ldap:sync",
+	Linkage:          "iam:user:linkage",
 	Logout:           "iam:user:logout",
 	ManageIdentity:   "iam:user:manage_identity",
 	Profile:          "iam:user:profile",

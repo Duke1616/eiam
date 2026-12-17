@@ -16,6 +16,7 @@ const CasXMLNamespace = "http://www.yale.edu/tp/cas"
 
 // CasTicketData 存储在 Redis 中的 CAS 票据元数据
 type CasTicketData struct {
+	Version   int64     `json:"version"`
 	Ticket    string    `json:"ticket"`
 	UserID    int64     `json:"user_id"`
 	TenantID  int64     `json:"tenant_id"`

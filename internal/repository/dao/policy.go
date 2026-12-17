@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Duke1616/eiam/internal/domain"
+	"github.com/Duke1616/eiam/pkg/gormx"
 	"github.com/Duke1616/eiam/pkg/sqlx"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -62,6 +63,8 @@ type IPolicyDAO interface {
 	Bind(ctx context.Context, subType, subCode, policyCode string) error
 	// Unbind 解除主体与策略的关联关系
 	Unbind(ctx context.Context, subType, subCode, policyCode string) error
+	// DeleteAssignmentsBySubject 跨租户删除指定主体的全量策略分配关系
+	DeleteAssignmentsBySubject(ctx context.Context, subType, subCode string) error
 	// GetCodesBySubject 获取指定主体关联的所有策略代码列表
 	GetCodesBySubject(ctx context.Context, subType, subCode string) ([]string, error)
 	// GetCodesBySubjectWithPagination 分页获取指定主体关联的策略代码列表
@@ -181,17 +184,29 @@ func (d *policyDAO) GetCodesBySubjects(ctx context.Context, subjects []domain.Su
 }
 
 func (d *policyDAO) Bind(ctx context.Context, subType, subCode, policyCode string) error {
-	return d.db.WithContext(ctx).FirstOrCreate(&PolicyAssignment{
-		SubType:    subType,
-		SubCode:    subCode,
-		PolicyCode: policyCode,
-		Ctime:      time.Now().UnixMilli(),
-	}, PolicyAssignment{SubType: subType, SubCode: subCode, PolicyCode: policyCode}).Error
+	bind := func(ctx context.Context) error {
+		assignment := PolicyAssignment{SubType: subType, SubCode: subCode, PolicyCode: policyCode}
+		return transactionDB(ctx, d.db).Where(assignment).
+			Attrs(PolicyAssignment{Ctime: time.Now().UnixMilli()}).FirstOrCreate(&assignment).Error
+	}
+	if subType == domain.SubjectTypeUser {
+		return withActiveUsers(ctx, d.db, []string{subCode}, bind)
+	}
+	return bind(ctx)
+
 }
 
 func (d *policyDAO) Unbind(ctx context.Context, subType, subCode, policyCode string) error {
 	return d.db.WithContext(ctx).
 		Where("sub_type = ? AND sub_code = ? AND policy_code = ?", subType, subCode, policyCode).
+		Delete(&PolicyAssignment{}).Error
+}
+
+// DeleteAssignmentsBySubject 删除账号时使用，显式提权跨租户清理，否则同名账号重建后会继承旧策略
+func (d *policyDAO) DeleteAssignmentsBySubject(ctx context.Context, subType, subCode string) error {
+	ctx = gormx.IgnoreTenantContext(ctx)
+	return transactionDB(ctx, d.db).
+		Where("sub_type = ? AND sub_code = ?", subType, subCode).
 		Delete(&PolicyAssignment{}).Error
 }
 
@@ -341,21 +356,25 @@ func (d *policyDAO) BatchBind(ctx context.Context, assignments []PolicyAssignmen
 		return BatchBindResult{}, nil
 	}
 
+	var usernames []string
 	now := time.Now().UnixMilli()
 	for i := range assignments {
 		assignments[i].Ctime = now
+		if assignments[i].SubType == domain.SubjectTypeUser {
+			usernames = append(usernames, assignments[i].SubCode)
+		}
 	}
 
-	// 批量插入，冲突时忽略
-	result := d.db.WithContext(ctx).Clauses(clause.OnConflict{
-		DoNothing: true,
-	}).CreateInBatches(assignments, 100)
-
-	return BatchBindResult{
-		Total:    int64(len(assignments)),
-		Inserted: result.RowsAffected,
-		Ignored:  int64(len(assignments)) - result.RowsAffected,
-	}, result.Error
+	var result BatchBindResult
+	err := withActiveUsers(ctx, d.db, usernames, func(ctx context.Context) error {
+		created := transactionDB(ctx, d.db).Clauses(clause.OnConflict{DoNothing: true}).CreateInBatches(assignments, 100)
+		if created.Error != nil {
+			return created.Error
+		}
+		result = BatchBindResult{Total: int64(len(assignments)), Inserted: created.RowsAffected, Ignored: int64(len(assignments)) - created.RowsAffected}
+		return nil
+	})
+	return result, err
 }
 
 func (d *policyDAO) BatchUnbind(ctx context.Context, assignments []PolicyAssignment) (int64, error) {

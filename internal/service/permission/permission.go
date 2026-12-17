@@ -51,6 +51,7 @@ type permissionService struct {
 	policySvc   policy.IPolicyService
 	authorizer  authz.IAuthorizer
 	tenantRepo  repository.ITenantRepository
+	userRepo    repository.IUserRepository
 
 	// registry 注册中心 (组合模式处理：全域搜索与计数聚合)
 	registry searcher.ISubjectRegistry
@@ -66,7 +67,7 @@ func NewPermissionService(
 	permRepo repository.IPermissionRepository,
 	auth authz.IAuthorizer,
 	boundary checker.IBoundaryChecker,
-	tenantRepo repository.ITenantRepository) IPermissionService {
+	tenantRepo repository.ITenantRepository, userRepo repository.IUserRepository) IPermissionService {
 	if en == nil {
 		panic("权限服务初始化失败: Casbin Enforcer 为空，请检查数据库与配置文件")
 	}
@@ -81,6 +82,7 @@ func NewPermissionService(
 		authorizer:  auth,
 		boundary:    boundary,
 		tenantRepo:  tenantRepo,
+		userRepo:    userRepo,
 	}
 }
 
@@ -782,7 +784,13 @@ func (s *permissionService) AssignRolesToUser(ctx context.Context, usernames []s
 		return true, nil
 	}
 
-	return s.enforcer.AddGroupingPolicies(rules)
+	var added bool
+	err := s.userRepo.WithActiveUsers(ctx, usernames, func(context.Context) error {
+		var err error
+		added, err = s.enforcer.AddGroupingPolicies(rules)
+		return err
+	})
+	return added, err
 }
 
 func (s *permissionService) AssignUsersToRole(ctx context.Context, roleCode string, usernames []string) (bool, error) {
@@ -833,6 +841,25 @@ func (s *permissionService) RemoveRolesFromUser(ctx context.Context, usernames [
 	return s.enforcer.RemoveGroupingPolicies(rulesToRemove)
 }
 
+// RevokeUserAuthorizations 删除账号时使用：必须跨租户清除该用户作为主体的全部关系，
+// 否则同名账号重建后会直接继承旧角色与旧策略
+func (s *permissionService) RevokeUserAuthorizations(ctx context.Context, username string) error {
+	if username == "" {
+		return nil
+	}
+
+	if err := s.policySvc.DetachAllFromUser(ctx, username); err != nil {
+		return fmt.Errorf("清除用户策略挂载失败: %w", err)
+	}
+
+	// 主体行锁仍然有效，同名账号须等删除提交后才能重建。
+	if _, err := s.enforcer.RemoveFilteredGroupingPolicy(domain.CasbinSubjectIndex, domain.UserSubject(username)); err != nil {
+		return fmt.Errorf("清除用户角色关系失败: %w", err)
+	}
+
+	return nil
+}
+
 // validatePersonalTenantAdmin 校验是否在个人空间下试图解绑主人的 admin 角色
 func (s *permissionService) validatePersonalTenantAdmin(ctx context.Context, usernames []string, roleCodes []string) error {
 	tid := ctxutil.GetTenantID(ctx)
@@ -841,11 +868,20 @@ func (s *permissionService) validatePersonalTenantAdmin(ctx context.Context, use
 		return err
 	}
 
-	if strings.HasSuffix(tenant.Code, "-personal") {
-		owner := strings.TrimSuffix(tenant.Code, "-personal")
-		if slices.Contains(usernames, owner) && slices.Contains(roleCodes, "admin") {
+	if !slices.Contains(roleCodes, "admin") {
+		return nil
+	}
+	if ownerID, ok := domain.PersonalTenantOwner(tenant.Code); ok {
+		account, err := s.userRepo.FindById(ctx, ownerID)
+		if err != nil {
+			return fmt.Errorf("查找个人空间所有者: %w", err)
+		}
+		if slices.Contains(usernames, account.Username) {
 			return errs.ErrPersonalTenantAdminUnassignForbidden
 		}
+	} else if strings.HasSuffix(tenant.Code, "-personal") &&
+		slices.Contains(usernames, strings.TrimSuffix(tenant.Code, "-personal")) {
+		return errs.ErrPersonalTenantAdminUnassignForbidden
 	}
 
 	return nil

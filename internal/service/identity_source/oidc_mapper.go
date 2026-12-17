@@ -20,6 +20,7 @@ func (c *oidcClient) mapper() oidcIdentityMapper {
 }
 
 type oidcIdentityMapper interface {
+	// Map 按身份源配置将外部声明映射为本地身份属性。
 	Map(sourceID int64, claims map[string]interface{}) (domain.OidcIdentity, error)
 }
 

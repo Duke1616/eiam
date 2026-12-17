@@ -10,6 +10,8 @@ import (
 )
 
 // ITenantRepository 租户仓储接口
+//
+//go:generate mockgen -package=repomocks -destination=./mocks/tenant.mock.go github.com/Duke1616/eiam/internal/repository ITenantRepository
 type ITenantRepository interface {
 	// Create 创建租户领域模型记录
 	Create(ctx context.Context, t domain.Tenant) (int64, error)
@@ -40,6 +42,8 @@ type ITenantRepository interface {
 	BatchCreateBinds(ctx context.Context, ms []domain.Membership) error
 	// DeleteBind 移除用户与租户的关联契约（退出/移除）
 	DeleteBind(ctx context.Context, userID int64) error
+	// RemoveUserFromAllTenants 跨租户移除该用户的全部入驻契约
+	RemoveUserFromAllTenants(ctx context.Context, userID int64) error
 	// BatchDeleteBinds 批量移除关联记录
 	BatchDeleteBinds(ctx context.Context, userIDs []int64, tenantIDs []int64) error
 	// GetBind 获取用户在特定租户下的契约详情
@@ -80,6 +84,10 @@ func (r *TenantRepository) CreateBind(ctx context.Context, userID int64) error {
 
 func (r *TenantRepository) DeleteBind(ctx context.Context, userID int64) error {
 	return r.dao.DeleteBind(ctx, userID)
+}
+
+func (r *TenantRepository) RemoveUserFromAllTenants(ctx context.Context, userID int64) error {
+	return r.dao.DeleteBindsByUser(ctx, userID)
 }
 
 func (r *TenantRepository) BatchDeleteBinds(ctx context.Context, userIDs []int64, tenantIDs []int64) error {

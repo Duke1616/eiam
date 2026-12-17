@@ -310,9 +310,7 @@ func TestService_ExchangeToken_RefreshToken_Rotation(t *testing.T) {
 
 	// 轮转校验：读取并删除旧 Token，写入新 Token
 	oidcCache.EXPECT().GetRefreshToken(gomock.Any(), "old_refresh_token_123").Return(sessBytes, nil)
-	oidcCache.EXPECT().DeleteRefreshToken(gomock.Any(), "old_refresh_token_123").Return(nil)
-	oidcCache.EXPECT().SaveRefreshToken(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
-	oidcCache.EXPECT().TrackUserRefreshToken(gomock.Any(), "2001", gomock.Any()).Return(nil)
+	oidcCache.EXPECT().RotateRefreshToken(gomock.Any(), gomock.Any(), "old_refresh_token_123", gomock.Any(), gomock.Any(), gomock.Any()).Return(true, nil)
 	claimsResolver := claimsmocks.NewMockIClaimsResolver(ctrl)
 	claimsResolver.EXPECT().Resolve(gomock.Any(), claims.IdentityRef{TenantID: 1, UserID: 2001, Username: "backend_user"}, gomock.Any()).Return(claims.Claims{
 		Subject:  "2001",
@@ -560,6 +558,43 @@ func TestService_IntrospectToken_TableDriven(t *testing.T) {
 					tc.verifyResult(t, res)
 				}
 			}
+		})
+	}
+}
+
+func TestVerifyAccessTokenChecksAccountVersion(t *testing.T) {
+	km := newTestKeyManager(t)
+	accessToken, err := km.SignJWT(domain.IDTokenClaims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Subject:   "7",
+			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute)),
+		},
+		TenantID: 3,
+		Version:  1,
+	})
+	require.NoError(t, err)
+
+	testCases := []struct {
+		name        string
+		version     int64
+		resolverErr error
+		wantErr     error
+	}{
+		{name: "版本一致", version: 1},
+		{name: "重新启用后旧令牌仍失效", version: 2, wantErr: errs.ErrSessionInactive},
+		{name: "停用账号拒绝令牌", resolverErr: errs.ErrUserDisabled, wantErr: errs.ErrUserDisabled},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			cache := cachemocks.NewMockIOidcCache(ctrl)
+			resolver := claimsmocks.NewMockIClaimsResolver(ctrl)
+			cache.EXPECT().IsTokenRevoked(gomock.Any(), accessToken).Return(false, nil)
+			resolver.EXPECT().Resolve(gomock.Any(), claims.IdentityRef{UserID: 7, TenantID: 3}, gomock.Any()).
+				Return(claims.Claims{Version: tc.version}, tc.resolverErr)
+			svc := NewService(nil, resolver, nil, cache, km, nil)
+			_, err := svc.VerifyAccessToken(context.Background(), accessToken)
+			require.ErrorIs(t, err, tc.wantErr)
 		})
 	}
 }

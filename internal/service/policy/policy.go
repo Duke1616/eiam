@@ -36,6 +36,8 @@ type IPolicyService interface {
 	Attach(ctx context.Context, subType, subCode, policyCode string) error
 	// Detach 将策略从指定主体解绑 (通用方法)
 	Detach(ctx context.Context, subType, subCode, policyCode string) error
+	// DetachAllFromUser 跨租户清除用户直接挂载的策略。
+	DetachAllFromUser(ctx context.Context, username string) error
 	// GetAttachedPolicies 获取角色关联的托管策略
 	GetAttachedPolicies(ctx context.Context, roleCode string) ([]domain.Policy, error)
 	// GetAttachedPoliciesByCodes 批量获取角色关联的托管策略
@@ -183,6 +185,10 @@ func (s *policyService) Attach(ctx context.Context, subType, subCode, policyCode
 
 func (s *policyService) Detach(ctx context.Context, subType, subCode, policyCode string) error {
 	return s.repo.Detach(ctx, subType, subCode, policyCode)
+}
+
+func (s *policyService) DetachAllFromUser(ctx context.Context, username string) error {
+	return s.repo.DetachAllFromUser(ctx, username)
 }
 
 func (s *policyService) GetAttachedPolicies(ctx context.Context, roleCode string) ([]domain.Policy, error) {

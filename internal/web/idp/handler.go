@@ -2,6 +2,7 @@ package idp
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -9,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Duke1616/eiam/internal/domain"
+	"github.com/Duke1616/eiam/internal/errs"
 	idpsvc "github.com/Duke1616/eiam/internal/service/idp"
 	cassvc "github.com/Duke1616/eiam/internal/service/idp/cas"
 	oidcsvc "github.com/Duke1616/eiam/internal/service/idp/oidc"
@@ -194,6 +196,7 @@ func (h *Handler) Authorize(c *gin.Context) {
 		CodeChallenge:       codeChallenge,
 		CodeChallengeMethod: codeChallengeMethod,
 		UserID:              userSess.UserID,
+		Version:             sessionx.Version(userSess.Claims),
 		Username:            userSess.Username,
 		TenantID:            userSess.TenantID,
 	})
@@ -268,9 +271,10 @@ func (h *Handler) Token(c *gin.Context) {
 		Scope:        scope,
 	}, issuerURL)
 	if err != nil {
+		errCode, desc := h.mapOAuthError(err)
 		c.JSON(http.StatusBadRequest, gin.H{
-			"error":             "invalid_grant",
-			"error_description": err.Error(),
+			"error":             errCode,
+			"error_description": desc,
 		})
 		return
 	}
@@ -278,6 +282,26 @@ func (h *Handler) Token(c *gin.Context) {
 	c.Header("Cache-Control", "no-store")
 	c.Header("Pragma", "no-cache")
 	c.JSON(http.StatusOK, resp)
+}
+
+// mapOAuthError 将令牌端点内部错误映射为脱敏后的标准 OAuth 2.0 错误响应，避免泄露底层基础设施细节
+func (h *Handler) mapOAuthError(err error) (string, string) {
+	switch {
+	case errors.Is(err, errs.ErrApplicationNotFound), errors.Is(err, errs.ErrApplicationSecretWrong):
+		return "invalid_client", "客户端认证失败"
+	case errors.Is(err, errs.ErrSessionInactive):
+		return "invalid_grant", "授权凭据已失效"
+	}
+
+	msg := err.Error()
+	for _, code := range []string{"unsupported_grant_type", "unauthorized_client", "invalid_grant", "invalid_request", "invalid_scope", "invalid_client"} {
+		if after, ok := strings.CutPrefix(msg, code+":"); ok {
+			return code, strings.TrimSpace(after)
+		}
+	}
+
+	h.logger.Warn("OIDC 令牌端点处理异常", elog.FieldErr(err))
+	return "invalid_grant", "令牌签发失败，请稍后重试"
 }
 
 // Revoke 令牌撤销端点 (RFC 7009)
@@ -363,7 +387,19 @@ func (h *Handler) Logout(c *gin.Context) {
 	postLogoutRedirectURI := c.Query("post_logout_redirect_uri")
 	state := c.Query("state")
 
-	_ = sessionx.DestroyGin(c)
+	// 先校验重定向地址合法性，避免校验失败时已销毁会话导致用户处于"已登出但页面报错"的状态
+	if postLogoutRedirectURI != "" {
+		allowed, err := h.appSvc.AllowsLogoutRedirect(c.Request.Context(), domain.ProtocolOIDC, c.Query("client_id"), postLogoutRedirectURI)
+		if err != nil || !allowed {
+			c.JSON(http.StatusBadRequest, gin.H{"message": "退出回跳地址未登记"})
+			return
+		}
+	}
+
+	if err := sessionx.DestroyGin(c); err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"message": "注销登录态失败，请重试"})
+		return
+	}
 
 	if postLogoutRedirectURI != "" {
 		target := appendQueryParam(postLogoutRedirectURI, "state", state)

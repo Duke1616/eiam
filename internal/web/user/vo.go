@@ -13,12 +13,12 @@ type BaseUserRequest struct {
 	Avatar   string `json:"avatar"`
 	JobTitle string `json:"job_title"`
 	Phone    string `json:"phone"`
-	Status   string `json:"status"`
 }
 
 // SignupRequest 注册请求
 type SignupRequest struct {
 	BaseUserRequest
+	Status          string `json:"status"`
 	Password        string `json:"password"`
 	ConfirmPassword string `json:"confirm_password"`
 }
@@ -125,8 +125,24 @@ type Tenant struct {
 	Domain string `json:"domain"`
 }
 
+type DeleteUserResult struct {
+	ID      int64  `json:"id"`
+	Success bool   `json:"success"`
+	Message string `json:"message,omitempty"`
+}
+
 type BatchDeleteReq struct {
 	IDs []int64 `json:"ids" binding:"required"`
+}
+
+// DisableUserReq 停用账号请求，providers 为管理员勾选要同步停用的外部身份源
+type DisableUserReq struct {
+	ID        int64    `json:"id" binding:"required"`
+	Providers []string `json:"providers"`
+}
+
+type EnableUserReq struct {
+	ID int64 `json:"id" binding:"required"`
 }
 
 type UpdateUserReq struct {

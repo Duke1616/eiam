@@ -51,10 +51,10 @@ func TestAuthCoordinator_Authenticate(t *testing.T) {
 	}
 
 	testCases := []struct {
-		name       string
-		mock       func(ctrl *gomock.Controller) (repository.IUserRepository, tenant.ITenantService)
-		authType   string
-		payload    any
+		name     string
+		mock     func(ctrl *gomock.Controller) (repository.IUserRepository, tenant.ITenantService)
+		authType string
+		payload  any
 
 		wantResult domain.LoginResult
 		wantErr    error
@@ -73,8 +73,8 @@ func TestAuthCoordinator_Authenticate(t *testing.T) {
 
 				return repo, tenantSvc
 			},
-			authType:   "local",
-			payload:    PasswordCredential{Username: "alice", Password: "correct_password"},
+			authType: "local",
+			payload:  PasswordCredential{Username: "alice", Password: "correct_password"},
 			wantResult: domain.LoginResult{
 				User:        aliceUser,
 				TenantID:    ctxutil.SystemTenantID,
@@ -116,7 +116,7 @@ func TestAuthCoordinator_Authenticate(t *testing.T) {
 				tenantSvc := tenantmocks.NewMockITenantService(ctrl)
 
 				repo.EXPECT().FindByUsername(gomock.Any(), "bob_mfa").Return(bobMfaUser, nil)
-				repo.EXPECT().SetMfaToken(gomock.Any(), gomock.Any(), int64(102)).Return(nil)
+				repo.EXPECT().SetMfaToken(gomock.Any(), gomock.Any(), domain.MfaChallenge{UserID: 102}).Return(nil)
 				return repo, tenantSvc
 			},
 			authType: "local",
@@ -343,7 +343,7 @@ func TestAuthCoordinator_ResolveMfaChallenge(t *testing.T) {
 				repo := repomocks.NewMockIUserRepository(ctrl)
 				tenantSvc := tenantmocks.NewMockITenantService(ctrl)
 
-				repo.EXPECT().GetMfaToken(gomock.Any(), "token_123").Return(int64(201), nil)
+				repo.EXPECT().GetMfaToken(gomock.Any(), "token_123").Return(domain.MfaChallenge{UserID: 201}, nil)
 				repo.EXPECT().FindById(gomock.Any(), int64(201)).Return(mfaUser, nil)
 				repo.EXPECT().DeleteMfaToken(gomock.Any(), "token_123").Return(nil)
 				repo.EXPECT().UpdateLastLoginAt(gomock.Any(), int64(201), gomock.Any()).Return(nil)
@@ -363,7 +363,7 @@ func TestAuthCoordinator_ResolveMfaChallenge(t *testing.T) {
 				repo := repomocks.NewMockIUserRepository(ctrl)
 				tenantSvc := tenantmocks.NewMockITenantService(ctrl)
 
-				repo.EXPECT().GetMfaToken(gomock.Any(), "invalid_token").Return(int64(0), errs.ErrMfaTokenNotFound)
+				repo.EXPECT().GetMfaToken(gomock.Any(), "invalid_token").Return(domain.MfaChallenge{}, errs.ErrMfaTokenNotFound)
 				return repo, tenantSvc
 			},
 			token:   "invalid_token",
@@ -376,7 +376,7 @@ func TestAuthCoordinator_ResolveMfaChallenge(t *testing.T) {
 				repo := repomocks.NewMockIUserRepository(ctrl)
 				tenantSvc := tenantmocks.NewMockITenantService(ctrl)
 
-				repo.EXPECT().GetMfaToken(gomock.Any(), "token_123").Return(int64(201), nil)
+				repo.EXPECT().GetMfaToken(gomock.Any(), "token_123").Return(domain.MfaChallenge{UserID: 201}, nil)
 				repo.EXPECT().FindById(gomock.Any(), int64(201)).Return(mfaUser, nil)
 				repo.EXPECT().IncMfaAttempts(gomock.Any(), "token_123").Return(1, nil)
 				return repo, tenantSvc
@@ -533,4 +533,3 @@ func TestAuthCoordinator_AuditLogs(t *testing.T) {
 		})
 	}
 }
-

@@ -2,10 +2,12 @@ package dao
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
 	"github.com/Duke1616/eiam/internal/domain"
+	"github.com/Duke1616/eiam/internal/errs"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/Duke1616/eiam/pkg/sqlx"
 	"github.com/samber/lo"
@@ -15,6 +17,18 @@ import (
 
 // IUserDAO 用户数据持久化接口
 type IUserDAO interface {
+	// WithActiveUsers 锁定待授权账号，防止写入与账号停用或删除交错。
+	WithActiveUsers(ctx context.Context, usernames []string, fn func(context.Context) error) error
+	// CompareAndSetPassword 仅在旧哈希与版本匹配时写入新密码，并推进版本以撤销旧凭据。
+	// 返回 false 且无错误表示更新条件未命中。
+	CompareAndSetPassword(ctx context.Context, id, version int64, oldHash, newHash string) (bool, error)
+	// FindCredentialState 仅读取状态与版本，供会话校验使用。
+	FindCredentialState(ctx context.Context, id int64) (User, error)
+	// WithDeletingUser 锁定删除中的账号，并将同库清理纳入同一事务，避免并发清理同一账号。
+	WithDeletingUser(ctx context.Context, id int64, cleanup func(context.Context) error) error
+	// CompareAndSetStatus 同时比较原状态和版本，防止账号回到原状态后仍接受过期操作。
+	// 返回 false 且无错误表示更新条件未命中。
+	CompareAndSetStatus(ctx context.Context, id, version int64, from, to int) (bool, error)
 	// Create 新增基础用户记录
 	Create(ctx context.Context, u User) (int64, error)
 	// Update 事务性更新用户基础资料与名片信息
@@ -58,10 +72,8 @@ type IUserDAO interface {
 	Search(ctx context.Context, keyword string, offset, limit int64) ([]User, error)
 	// CountSearch 统计搜索结果总数
 	CountSearch(ctx context.Context, keyword string) (int64, error)
-	// Delete 删除用户
-	Delete(ctx context.Context, id int64) error
-	// DeleteByIDs 批量删除用户
-	DeleteByIDs(ctx context.Context, ids []int64) (int64, error)
+	// Purge 彻底清除用户主体及其名片、外部身份绑定
+	Purge(ctx context.Context, id int64) error
 	// FindUsersByUsernames 批量根据用户名获取用户
 	FindUsersByUsernames(ctx context.Context, usernames []string) ([]User, error)
 	// GetAttachedUsersWithFilter 联表分页获取关联角色的用户详情，支持关键词过滤
@@ -104,14 +116,15 @@ func (dao *userDAO) membershipScope(tid int64) func(db *gorm.DB) *gorm.DB {
 }
 
 type User struct {
-	ID          int64  `gorm:"primaryKey;autoIncrement"`
-	Username    string `gorm:"column:username;uniqueIndex;type:varchar(64)"`
-	Password    string `gorm:"type:varchar(255)"`
-	Email       string `gorm:"type:varchar(128)"`
-	Status      int    `gorm:"type:tinyint"`
-	Source      string `gorm:"type:varchar(32);index;comment:'身份来源: local, ldap等'"`
-	MfaType     string `gorm:"type:varchar(16);comment:'MFA类型: totp等'"`
-	MfaSecret   string `gorm:"type:varchar(255);comment:'MFA密钥'"`
+	Version            int64  `gorm:"not null;default:0"`
+	ID                 int64  `gorm:"primaryKey;autoIncrement"`
+	Username           string `gorm:"column:username;uniqueIndex;type:varchar(64)"`
+	Password           string `gorm:"type:varchar(255)"`
+	Email              string `gorm:"type:varchar(128)"`
+	Status             int    `gorm:"type:tinyint"`
+	Source             string `gorm:"type:varchar(32);index;comment:'身份来源: local, ldap等'"`
+	MfaType            string `gorm:"type:varchar(16);comment:'MFA类型: totp等'"`
+	MfaSecret          string `gorm:"type:varchar(255);comment:'MFA密钥'"`
 	Ctime              int64  `gorm:"comment:'创建时间'"`
 	Utime              int64  `gorm:"comment:'更新时间'"`
 	LastLoginAt        int64  `gorm:"comment:'最近登录时间'"`
@@ -181,9 +194,6 @@ func (dao *userDAO) Update(ctx context.Context, u User, ui UserProfile) (int64, 
 		if u.Email != "" {
 			updateData["email"] = u.Email
 		}
-		if u.Status != 0 {
-			updateData["status"] = u.Status
-		}
 
 		if err := tx.Model(&u).Select(lo.Keys(updateData)).Updates(updateData).Error; err != nil {
 			return err
@@ -196,6 +206,37 @@ func (dao *userDAO) Update(ctx context.Context, u User, ui UserProfile) (int64, 
 		}).Create(&ui).Error
 	})
 	return u.ID, err
+}
+
+// FindCredentialState 仅查询认证所需的状态和版本，避免在每次会话校验时加载密码与 MFA 密钥。
+func (dao *userDAO) FindCredentialState(ctx context.Context, id int64) (User, error) {
+	var u User
+	err := dao.db.WithContext(ctx).Select("username", "status", "version").First(&u, id).Error
+	return u, err
+}
+
+// CompareAndSetStatus 同时比较原状态和版本，防止状态变回原值后接受过期操作。
+func (dao *userDAO) CompareAndSetStatus(ctx context.Context, id, version int64, from, to int) (bool, error) {
+	updates := map[string]any{
+		"status": to,
+		"utime":  time.Now().UnixMilli(),
+		// 启用时也推进版本，兼容旧版本中已停用且尚未记录凭据版本的账号。
+		"version": gorm.Expr("version + 1"),
+	}
+	result := dao.db.WithContext(ctx).Model(&User{}).Where("id = ? AND status = ? AND version = ?", id, from, version).Updates(updates)
+	return result.RowsAffected == 1, result.Error
+}
+
+// CompareAndSetPassword 将密码写入和旧凭据失效放在同一次更新中，避免并发修改覆盖新密码。
+func (dao *userDAO) CompareAndSetPassword(ctx context.Context, id, version int64, oldHash, newHash string) (bool, error) {
+	result := dao.db.WithContext(ctx).Model(&User{}).
+		Where("id = ? AND version = ? AND password = ?", id, version, oldHash).
+		Updates(map[string]any{
+			"password": newHash,
+			"version":  gorm.Expr("version + 1"),
+			"utime":    time.Now().UnixMilli(),
+		})
+	return result.RowsAffected == 1, result.Error
 }
 
 func (dao *userDAO) FindById(ctx context.Context, id int64) (User, error) {
@@ -355,16 +396,66 @@ func (dao *userDAO) CountSearch(ctx context.Context, keyword string) (int64, err
 	return total, err
 }
 
-func (dao *userDAO) Delete(ctx context.Context, id int64) error {
-	return dao.db.WithContext(ctx).Delete(&User{}, id).Error
+func (dao *userDAO) WithActiveUsers(ctx context.Context, usernames []string, fn func(context.Context) error) error {
+	return withActiveUsers(ctx, dao.db, usernames, fn)
 }
 
-func (dao *userDAO) DeleteByIDs(ctx context.Context, ids []int64) (int64, error) {
-	if len(ids) == 0 {
-		return 0, nil
+func withActiveUsers(ctx context.Context, db *gorm.DB, usernames []string, fn func(context.Context) error) error {
+	usernames = lo.Uniq(usernames)
+	if len(usernames) == 0 {
+		return fn(ctx)
 	}
-	res := dao.db.WithContext(ctx).Delete(&User{}, ids)
-	return res.RowsAffected, res.Error
+	return doTx(ctx, db, func(txCtx context.Context) error {
+		var users []User
+		err := transactionDB(txCtx, db).Clauses(clause.Locking{Strength: "UPDATE"}).
+			Where("username IN ?", usernames).Order("username").Select("username", "status").Find(&users).Error
+		if err != nil {
+			return fmt.Errorf("锁定待授权账号: %w", err)
+		}
+		if len(users) != len(usernames) {
+			return errs.ErrInvalidUser
+		}
+		for _, user := range users {
+			if (domain.User{Status: domain.Status(user.Status)}).IsDisabled() {
+				return errs.ErrUserDisabled
+			}
+		}
+		return fn(txCtx)
+	})
+}
+
+// WithDeletingUser 锁定主体，避免重试与正在进行的清理同时撤销同名主体授权。
+func (dao *userDAO) WithDeletingUser(ctx context.Context, id int64, cleanup func(context.Context) error) error {
+	return doTx(ctx, dao.db, func(txCtx context.Context) error {
+		var u User
+		err := transactionDB(txCtx, dao.db).Clauses(clause.Locking{Strength: "UPDATE"}).Select("id", "status").First(&u, id).Error
+		if err != nil {
+			// 并发删除时若另一事务已清理并提交，视为幂等完成
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil
+			}
+			return fmt.Errorf("锁定待删除账号: %w", err)
+		}
+		if u.Status != int(domain.StatusDeleting) {
+			return errs.ErrUserStateChanged
+		}
+		return cleanup(txCtx)
+	})
+}
+
+// Purge 在同一事务内清除身份绑定、名片与用户主体，
+// 避免只删主体导致同名账号重建后继承旧身份，或残留唯一键阻塞重新入职
+func (dao *userDAO) Purge(ctx context.Context, id int64) error {
+	return doTx(ctx, dao.db, func(txCtx context.Context) error {
+		tx := transactionDB(txCtx, dao.db)
+		if err := tx.Where("user_id = ?", id).Delete(&UserIdentity{}).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("user_id = ?", id).Delete(&UserProfile{}).Error; err != nil {
+			return err
+		}
+		return tx.Delete(&User{}, id).Error
+	})
 }
 
 func (dao *userDAO) FindUsersByUsernames(ctx context.Context, usernames []string) ([]User, error) {
@@ -372,7 +463,7 @@ func (dao *userDAO) FindUsersByUsernames(ctx context.Context, usernames []string
 	if len(usernames) == 0 {
 		return users, nil
 	}
-	err := dao.db.WithContext(ctx).Where("username IN ?", usernames).Find(&users).Error
+	err := transactionDB(ctx, dao.db).Where("username IN ?", usernames).Find(&users).Error
 	return users, err
 }
 
@@ -431,7 +522,7 @@ func (dao *userDAO) BatchUpsertUsers(ctx context.Context, users []User) error {
 	// 鲁棒性优化：升级为 CreateInBatches 分批，抗击超大型同步压力
 	return dao.db.WithContext(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "username"}},
-		DoUpdates: clause.AssignmentColumns([]string{"email", "status", "source", "utime"}),
+		DoUpdates: clause.AssignmentColumns([]string{"email", "source", "utime"}),
 	}).CreateInBatches(users, 100).Error
 }
 
@@ -460,6 +551,7 @@ func (dao *userDAO) BatchUpsertProfilesAndIdentities(ctx context.Context, profil
 		return nil
 	})
 }
+
 // UpdateMfa 更新用户 MFA 绑定信息
 func (dao *userDAO) UpdateMfa(ctx context.Context, id int64, mfaType, mfaSecret string) error {
 	now := time.Now().UnixMilli()

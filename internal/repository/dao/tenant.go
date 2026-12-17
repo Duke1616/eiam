@@ -2,11 +2,14 @@ package dao
 
 import (
 	"context"
+	"fmt"
+	"github.com/Duke1616/eiam/internal/domain"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Duke1616/eiam/pkg/ctxutil"
+	"github.com/Duke1616/eiam/pkg/gormx"
 	"github.com/ecodeclub/ekit/slice"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -39,6 +42,8 @@ type ITenantDAO interface {
 	BatchCreateBinds(ctx context.Context, ms []Membership) error
 	// DeleteBind 移除用户与租户的关联记录
 	DeleteBind(ctx context.Context, userID int64) error
+	// DeleteBindsByUser 跨租户移除该用户的全部入驻关联记录
+	DeleteBindsByUser(ctx context.Context, userID int64) error
 	// BatchDeleteBinds 批量移除关联记录
 	BatchDeleteBinds(ctx context.Context, userIDs []int64, tenantIDs []int64) error
 	// GetBind 精确查询特定租户下特定用户的入驻信息
@@ -91,7 +96,7 @@ func (d *TenantDAO) Create(ctx context.Context, t Tenant) (int64, error) {
 	now := time.Now().UnixMilli()
 	t.Ctime = now
 	t.Utime = now
-	err := d.db.WithContext(ctx).Create(&t).Error
+	err := transactionDB(ctx, d.db).Create(&t).Error
 	return t.ID, err
 }
 
@@ -105,12 +110,12 @@ func (d *TenantDAO) BatchCreate(ctx context.Context, ts []Tenant) ([]Tenant, err
 		ts[i].Utime = now
 	}
 	// 升级为 CreateInBatches 分批保护
-	err := d.db.WithContext(ctx).CreateInBatches(&ts, 100).Error
+	err := transactionDB(ctx, d.db).CreateInBatches(&ts, 100).Error
 	return ts, err
 }
 
 func (d *TenantDAO) membershipDB(ctx context.Context) *gorm.DB {
-	return d.db.WithContext(ctx).Model(&Membership{})
+	return transactionDB(ctx, d.db).Model(&Membership{})
 }
 
 func (d *TenantDAO) CreateBind(ctx context.Context, m Membership) error {
@@ -139,6 +144,33 @@ func (d *TenantDAO) DeleteBind(ctx context.Context, userID int64) error {
 	return d.membershipDB(ctx).
 		Where("tenant_id = ? AND user_id = ?", tenantID, userID).
 		Delete(&Membership{}).Error
+}
+
+// DeleteBindsByUser 删除账号时使用，显式提权跨租户清理入驻契约
+func (d *TenantDAO) DeleteBindsByUser(ctx context.Context, userID int64) error {
+	ctx = gormx.IgnoreTenantContext(ctx)
+	return doTx(ctx, d.db, func(ctx context.Context) error {
+		db := transactionDB(ctx, d.db)
+		var owner User
+		if err := db.Select("username").First(&owner, userID).Error; err != nil {
+			return fmt.Errorf("查询个人空间所有者: %w", err)
+		}
+		var ids []int64
+		memberTenants := db.Session(&gorm.Session{}).Model(&Membership{}).Select("tenant_id").Where("user_id = ?", userID)
+		codes := []string{domain.PersonalTenantCode(userID), owner.Username + "-personal"}
+		if err := db.Model(&Tenant{}).Where("id IN (?) AND code IN ?", memberTenants, codes).Pluck("id", &ids).Error; err != nil {
+			return fmt.Errorf("定位用户的个人空间: %w", err)
+		}
+		if len(ids) > 0 {
+			if err := db.Model(&Tenant{}).Where("id IN ?", ids).Update("status", domain.StatusDisable).Error; err != nil {
+				return fmt.Errorf("归档个人空间: %w", err)
+			}
+			if err := db.Model(&TenantKey{}).Where("tenant_id IN ?", ids).Update("status", domain.StatusDisable).Error; err != nil {
+				return fmt.Errorf("吊销个人空间密钥: %w", err)
+			}
+		}
+		return db.Where("user_id = ?", userID).Delete(&Membership{}).Error
+	})
 }
 
 func (d *TenantDAO) BatchDeleteBinds(ctx context.Context, userIDs []int64, tenantIDs []int64) error {

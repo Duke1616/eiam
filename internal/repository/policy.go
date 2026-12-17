@@ -8,6 +8,7 @@ import (
 	"github.com/Duke1616/eiam/internal/repository/dao"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/Duke1616/eiam/pkg/sqlx"
+	"github.com/gotomicro/ego/core/elog"
 	"github.com/samber/lo"
 	"golang.org/x/sync/errgroup"
 )
@@ -28,6 +29,8 @@ type IPolicyRepository interface {
 	Attach(ctx context.Context, subType, subCode, policyCode string) error
 	// Detach 从主体上移除已挂载的策略
 	Detach(ctx context.Context, subType, subCode, policyCode string) error
+	// DetachAllFromUser 跨租户清除用户直接挂载的策略及缓存。
+	DetachAllFromUser(ctx context.Context, username string) error
 	// GetAttached 获取主体当前挂载的所有托管策略实体
 	GetAttached(ctx context.Context, subType, subCode string) ([]domain.Policy, error)
 	// GetAttachedBySubjects 批量获取多个主体当前挂载的所有托管策略实体映射 (如用户+其所属的所有角色)
@@ -161,6 +164,23 @@ func (r *policyRepository) Detach(ctx context.Context, subType, subCode, policyC
 	return err
 }
 
+// DetachAllFromUser 清除同名账号可能继承的直接策略挂载。
+func (r *policyRepository) DetachAllFromUser(ctx context.Context, username string) error {
+	if err := r.dao.DeleteAssignmentsBySubject(ctx, domain.SubjectTypeUser, username); err != nil {
+		return err
+	}
+	// 挂载缓存按租户分片，账号删除跨租户生效，必须把各租户下的用户名缓存一并驱逐
+	if r.cache != nil {
+		if err := r.cache.DeleteAttachedForAllTenants(ctx, domain.SubjectTypeUser, username); err != nil {
+			elog.DefaultLogger.Warn("删除账号后驱逐用户策略挂载缓存失败",
+				elog.String("username", username),
+				elog.FieldErr(err),
+			)
+		}
+	}
+	return nil
+}
+
 func (r *policyRepository) GetAttached(ctx context.Context, subType, subCode string) ([]domain.Policy, error) {
 	sub := domain.Subject{Type: subType, ID: subCode}
 	m, err := r.GetAttachedBySubjects(ctx, []domain.Subject{sub})
@@ -187,15 +207,16 @@ func (r *policyRepository) GetAttachedBySubjects(ctx context.Context, subjects [
 	subjectCodesMap := make(map[string][]string, len(validSubjects))
 	var missingSubjects []domain.Subject
 
-	// 2. 第一阶段：从主体挂载关系缓存中尝试获取 codes
+	// 2. 第一阶段：使用 MGET 批量从主体挂载关系缓存中获取 codes，避免 N 次串行 Redis RTT
 	if r.cache != nil {
-		for _, sub := range validSubjects {
-			codes, hit, err := r.cache.GetAttachedCodes(ctx, tid, sub.Type, sub.ID)
-			if err == nil && hit {
-				subjectCodesMap[sub.URN()] = codes
-			} else {
-				missingSubjects = append(missingSubjects, sub)
+		hitMap, missSubs, cacheErr := r.cache.BatchGetAttachedCodes(ctx, tid, validSubjects)
+		if cacheErr == nil {
+			for urn, codes := range hitMap {
+				subjectCodesMap[urn] = codes
 			}
+			missingSubjects = missSubs
+		} else {
+			missingSubjects = validSubjects
 		}
 	} else {
 		missingSubjects = validSubjects

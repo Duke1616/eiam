@@ -6,7 +6,9 @@ import (
 	"strconv"
 	"time"
 
+	"fmt"
 	"github.com/Duke1616/eiam/internal/domain"
+	"github.com/Duke1616/eiam/internal/errs"
 	"github.com/Duke1616/eiam/internal/repository"
 	"github.com/Duke1616/eiam/internal/service/role"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
@@ -81,75 +83,45 @@ func NewTenantService(r repository.ITenantRepository, userRepo repository.IUserR
 	}
 }
 
-// CreateTenant 创建租户的核心流程
+// CreateTenant 创建租户并为创建者授予管理权限。
 func (s *tenantService) CreateTenant(ctx context.Context, name, code, username string, userID int64) (int64, error) {
-	// 1. 保存租户基本信息
-	tenantID, err := s.repo.Create(ctx, domain.Tenant{
-		Name:   name,
-		Code:   code,
-		Status: 1,
-	})
-	if err != nil {
-		return 0, err
+	if domain.IsPersonalTenantCode(code) {
+		return 0, errs.ErrReservedPersonalTenantCode
 	}
-
-	// 2. 将创建者加入该租户
-	err = s.repo.CreateBind(ctxutil.WithTenantID(ctx, tenantID), userID)
-	if err != nil {
-		return 0, err
-	}
-
-	// 3. 自动授予 admin 角色 (直接通过 Enforcer 操作)
-	_, err = s.enforcer.AddGroupingPolicy(
-		domain.UserSubject(username),
-		domain.RoleSubject("admin"),
-		ctxutil.ContextID(tenantID).String(),
-		strconv.FormatInt(time.Now().UnixMilli(), 10),
-	)
-	if err != nil {
-		return tenantID, err
-	}
-
-	// 4. 自动生成默认凭证
-	_, err = s.keySvc.GenerateKey(ctx, tenantID, "系统自动生成的默认密钥")
-	return tenantID, err
+	return s.createOwnedTenant(ctx, name, code, username, userID, "系统自动生成的默认密钥")
 }
 
-func (s *tenantService) InitPersonalTenant(ctx context.Context, userId int64, username string) (int64, error) {
-	// 1. 初始化个人空间
-	tenantID, err := s.repo.Create(ctx, domain.Tenant{
-		Name:   username + "的个人空间",
-		Code:   username + "-personal",
-		Status: 1,
+func (s *tenantService) InitPersonalTenant(ctx context.Context, userID int64, username string) (int64, error) {
+	return s.createOwnedTenant(ctx, username+"的个人空间", domain.PersonalTenantCode(userID), username, userID, "个人空间默认密钥")
+}
+
+func (s *tenantService) createOwnedTenant(ctx context.Context, name, code, username string, userID int64, keyDescription string) (int64, error) {
+	var tenantID int64
+	err := s.userRepo.WithActiveUsers(ctx, []string{username}, func(ctx context.Context) error {
+		var err error
+		tenantID, err = s.repo.Create(ctx, domain.Tenant{Name: name, Code: code, Status: int(domain.StatusActive)})
+		if err != nil {
+			return fmt.Errorf("创建租户空间: %w", err)
+		}
+		if err = s.repo.CreateBind(ctxutil.WithTenantID(ctx, tenantID), userID); err != nil {
+			return fmt.Errorf("建立空间所有者成员关系: %w", err)
+		}
+		if _, err = s.keySvc.GenerateKey(ctx, tenantID, keyDescription); err != nil {
+			return fmt.Errorf("生成空间默认密钥: %w", err)
+		}
+		_, err = s.enforcer.AddGroupingPolicy(
+			domain.UserSubject(username), domain.RoleSubject("admin"),
+			ctxutil.ContextID(tenantID).String(), strconv.FormatInt(time.Now().UnixMilli(), 10),
+		)
+		if err != nil {
+			return fmt.Errorf("授予空间所有者管理权限: %w", err)
+		}
+		return nil
 	})
 	if err != nil {
 		return 0, err
 	}
-
-	// 2. 建立契约
-	err = s.repo.CreateBind(ctxutil.WithTenantID(ctx, tenantID), userId)
-	if err != nil {
-		return 0, err
-	}
-
-	// 3. 自动授予 admin 权限
-	_, err = s.enforcer.AddGroupingPolicy(
-		domain.UserSubject(username),
-		domain.RoleSubject("admin"),
-		ctxutil.ContextID(tenantID).String(),
-		strconv.FormatInt(time.Now().UnixMilli(), 10),
-	)
-	if err != nil {
-		return 0, err
-	}
-
-	// 4. 自动生成默认凭证
-	_, err = s.keySvc.GenerateKey(ctx, tenantID, "个人空间默认密钥")
-	if err != nil {
-		return 0, err
-	}
-
-	return tenantID, err
+	return tenantID, nil
 }
 
 func (s *tenantService) BatchInitPersonalTenant(ctx context.Context, users []domain.User) error {
@@ -157,72 +129,91 @@ func (s *tenantService) BatchInitPersonalTenant(ctx context.Context, users []dom
 		return nil
 	}
 
-	// 1. 过滤：仅为尚未入驻任何租户（没有 Membership）的用户初始化空间
-	userIDs := lo.Map(users, func(u domain.User, _ int) int64 {
-		return u.ID
-	})
-
+	userIDs := lo.Map(users, func(u domain.User, _ int) int64 { return u.ID })
 	membershipMap, err := s.ListBindsByUserIds(ctx, userIDs)
 	if err != nil {
-		return err
+		return fmt.Errorf("查询已有空间成员关系: %w", err)
 	}
-
-	filteredUsers := lo.Filter(users, func(u domain.User, _ int) bool {
-		_, ok := membershipMap[u.ID]
+	unbound := lo.Filter(userIDs, func(id int64, _ int) bool {
+		_, ok := membershipMap[id]
 		return !ok
 	})
-
-	if len(filteredUsers) == 0 {
+	if len(unbound) == 0 {
+		return nil
+	}
+	accounts, err := s.userRepo.FindByIds(ctx, unbound)
+	if err != nil {
+		return fmt.Errorf("查询待初始化个人空间的账号: %w", err)
+	}
+	eligible := lo.Filter(accounts, func(u domain.User, _ int) bool { return !u.IsDisabled() })
+	if len(eligible) == 0 {
 		return nil
 	}
 
-	// 2. 构造租户信息并批量创建
-	tenants := lo.Map(filteredUsers, func(u domain.User, _ int) domain.Tenant {
-		return domain.Tenant{
-			Name:   u.Username + "的个人空间",
-			Code:   u.Username + "-personal",
-			Status: 1,
+	usernames := lo.Map(eligible, func(u domain.User, _ int) string { return u.Username })
+	return s.userRepo.WithActiveUsers(ctx, usernames, func(ctx context.Context) error {
+		// 获取账号锁后重新确认成员关系，避免并发初始化同一个空间。
+		ids := lo.Map(eligible, func(u domain.User, _ int) int64 { return u.ID })
+		current, err := s.ListBindsByUserIds(ctx, ids)
+		if err != nil {
+			return fmt.Errorf("复查空间成员关系: %w", err)
 		}
-	})
-
-	savedTenants, err := s.repo.BatchCreate(ctx, tenants)
-	if err != nil {
-		return err
-	}
-
-	// 3. 构造 Membership 并批量插入
-	memberships := lo.Map(filteredUsers, func(u domain.User, i int) domain.Membership {
-		return domain.Membership{
-			UserID:   u.ID,
-			TenantID: savedTenants[i].ID,
+		filteredUsers := lo.Filter(eligible, func(u domain.User, _ int) bool {
+			_, ok := current[u.ID]
+			return !ok
+		})
+		if len(filteredUsers) == 0 {
+			return nil
 		}
-	})
 
-	if err = s.repo.BatchCreateBinds(ctx, memberships); err != nil {
-		return err
-	}
+		// 2. 构造租户信息并批量创建
+		tenants := lo.Map(filteredUsers, func(u domain.User, _ int) domain.Tenant {
+			return domain.Tenant{
+				Name:   u.Username + "的个人空间",
+				Code:   domain.PersonalTenantCode(u.ID),
+				Status: 1,
+			}
+		})
 
-	// 4. 构造 Casbin 策略并批量授权
-	rules := lo.Map(filteredUsers, func(u domain.User, i int) []string {
-		return []string{
-			domain.UserSubject(u.Username),
-			domain.RoleSubject("admin"),
-			ctxutil.ContextID(savedTenants[i].ID).String(),
-		}
-	})
-
-	_, err = s.enforcer.AddGroupingPolicies(rules)
-	if err != nil {
-		return err
-	}
-
-	// 5. 批量生成默认凭证
-	for _, st := range savedTenants {
-		if _, err = s.keySvc.GenerateKey(ctx, st.ID, "个人空间默认密钥"); err != nil {
+		savedTenants, err := s.repo.BatchCreate(ctx, tenants)
+		if err != nil {
 			return err
 		}
-	}
-	return nil
+
+		// 3. 构造 Membership 并批量插入
+		memberships := lo.Map(filteredUsers, func(u domain.User, i int) domain.Membership {
+			return domain.Membership{
+				UserID:   u.ID,
+				TenantID: savedTenants[i].ID,
+			}
+		})
+
+		if err = s.repo.BatchCreateBinds(ctx, memberships); err != nil {
+			return err
+		}
+
+		// 批量生成默认凭证。
+		for _, st := range savedTenants {
+			if _, err = s.keySvc.GenerateKey(ctx, st.ID, "个人空间默认密钥"); err != nil {
+				return err
+			}
+		}
+		// 最后写入 Casbin，减少数据库回滚留下独立授权的机会。
+		rules := lo.Map(filteredUsers, func(u domain.User, i int) []string {
+			return []string{
+				domain.UserSubject(u.Username),
+				domain.RoleSubject("admin"),
+				ctxutil.ContextID(savedTenants[i].ID).String(),
+			}
+		})
+
+		_, err = s.enforcer.AddGroupingPolicies(rules)
+		if err != nil {
+			return err
+		}
+
+		return nil
+	})
 }
 
 func (s *tenantService) GetTenantsByUserId(ctx context.Context, userId int64) ([]domain.Tenant, error) {
@@ -260,6 +251,13 @@ func (s *tenantService) ListByIDs(ctx context.Context, ids []int64) ([]domain.Te
 }
 
 func (s *tenantService) Update(ctx context.Context, t domain.Tenant) error {
+	current, err := s.repo.FindById(ctx, t.ID)
+	if err != nil {
+		return fmt.Errorf("读取待更新租户: %w", err)
+	}
+	if current.Code != t.Code && (domain.IsPersonalTenantCode(current.Code) || domain.IsPersonalTenantCode(t.Code)) {
+		return errs.ErrReservedPersonalTenantCode
+	}
 	return s.repo.Update(ctx, t)
 }
 

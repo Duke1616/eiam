@@ -73,7 +73,6 @@ func (req UpdateUserReq) ToDomain() domain.User {
 		ID:       req.ID,
 		Username: req.Username,
 		Email:    req.Email,
-		Status:   domain.ParseStatus(req.Status),
 		Profile: domain.UserProfile{
 			Nickname: req.Nickname,
 			Avatar:   req.Avatar,

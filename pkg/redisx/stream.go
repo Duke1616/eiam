@@ -24,7 +24,9 @@ type Message[T any] struct {
 
 // Serializer 泛型序列化与反序列化接口契约
 type Serializer[T any] interface {
+	// Marshal 将值编码为底层存储可保存的格式。
 	Marshal(v T) (string, error)
+	// Unmarshal 按存储编码恢复目标对象。
 	Unmarshal(data string, v *T) error
 }
 

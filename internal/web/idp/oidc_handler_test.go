@@ -1,6 +1,7 @@
 package idp
 
 import (
+	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"encoding/json"
@@ -12,8 +13,10 @@ import (
 	"testing"
 
 	"github.com/Duke1616/eiam/internal/domain"
+	idpmocks "github.com/Duke1616/eiam/internal/service/idp/mocks"
 	oidcsvc "github.com/Duke1616/eiam/internal/service/idp/oidc"
 	oidcmocks "github.com/Duke1616/eiam/internal/service/idp/oidc/mocks"
+	"github.com/Duke1616/eiam/pkg/sessionx"
 	"github.com/ecodeclub/ginx/gctx"
 	"github.com/ecodeclub/ginx/session"
 	"github.com/gin-gonic/gin"
@@ -24,8 +27,19 @@ import (
 	"go.uber.org/mock/gomock"
 )
 
+// aliveTracker 测试用会话活跃索引替身：SSO 授票端点会校验会话是否已被吊销
+type aliveTracker struct{}
+
+func (aliveTracker) Track(context.Context, int64, string) error          { return nil }
+func (aliveTracker) Revoke(context.Context, int64, string) error         { return nil }
+func (aliveTracker) RevokeAll(context.Context, int64) error              { return nil }
+func (aliveTracker) Extend(context.Context, int64, string) (bool, error) { return true, nil }
+
+func (aliveTracker) Alive(context.Context, int64, string) (bool, error) { return true, nil }
+
 // OIDCHandlerTestSuite 覆盖 OIDC 完整协议流程的 Handler 集成测试
 type OIDCHandlerTestSuite struct {
+	appSvc *idpmocks.MockIService
 	suite.Suite
 	ctrl   *gomock.Controller
 	svc    *oidcmocks.MockIOidcService
@@ -33,7 +47,15 @@ type OIDCHandlerTestSuite struct {
 }
 
 func (s *OIDCHandlerTestSuite) SetupTest() {
+	previousTracker := sessionx.DefaultTracker()
+	sessionx.SetDefaultTracker(aliveTracker{})
+	sessionx.SetVersionLookup(func(context.Context, int64) (int64, error) { return 0, nil })
+	s.T().Cleanup(func() {
+		sessionx.SetDefaultTracker(previousTracker)
+		sessionx.SetVersionLookup(nil)
+	})
 	s.ctrl = gomock.NewController(s.T())
+	s.appSvc = idpmocks.NewMockIService(s.ctrl)
 	s.svc = oidcmocks.NewMockIOidcService(s.ctrl)
 
 	gin.SetMode(gin.TestMode)
@@ -43,6 +65,7 @@ func (s *OIDCHandlerTestSuite) SetupTest() {
 	sp := session.NewMemorySession(session.Claims{
 		Uid: 100,
 		Data: map[string]string{
+			"version":   "0",
 			"username":  "alice",
 			"tenant_id": "1",
 		},
@@ -52,7 +75,7 @@ func (s *OIDCHandlerTestSuite) SetupTest() {
 		c.Next()
 	})
 
-	hdl := NewHandler(nil, s.svc, nil, nil)
+	hdl := NewHandler(s.appSvc, s.svc, nil, nil)
 	hdl.PublicRoutes(engine)
 	s.server = engine
 }
@@ -493,10 +516,17 @@ func (s *OIDCHandlerTestSuite) TestLogout() {
 	}{
 		{
 			name:         "携带 redirect_uri 和 state，注销后跳转",
-			query:        "post_logout_redirect_uri=https://app.example.com/logged-out&state=logout-state",
+			query:        "client_id=app&post_logout_redirect_uri=https://app.example.com/logged-out&state=logout-state",
 			wantCode:     http.StatusFound,
 			wantLocation: "https://app.example.com/logged-out?state=logout-state",
 		},
+		{
+			name:     "拒绝未登记回跳",
+			query:    "client_id=app&post_logout_redirect_uri=https://app.example.com/unregistered",
+			wantCode: http.StatusBadRequest,
+			wantBody: "退出回跳地址未登记",
+		},
+
 		{
 			name:     "不携带 redirect_uri，返回 JSON 成功消息",
 			query:    "",
@@ -508,6 +538,12 @@ func (s *OIDCHandlerTestSuite) TestLogout() {
 	for _, tc := range testCases {
 		tc := tc
 		s.T().Run(tc.name, func(t *testing.T) {
+			if tc.wantLocation != "" {
+				s.appSvc.EXPECT().AllowsLogoutRedirect(gomock.Any(), domain.ProtocolOIDC, "app", "https://app.example.com/logged-out").Return(true, nil)
+			}
+			if tc.wantCode == http.StatusBadRequest {
+				s.appSvc.EXPECT().AllowsLogoutRedirect(gomock.Any(), domain.ProtocolOIDC, "app", "https://app.example.com/unregistered").Return(false, nil)
+			}
 			path := "/oauth/v2/logout"
 			if tc.query != "" {
 				path += "?" + tc.query
@@ -777,9 +813,10 @@ func (s *OIDCHandlerTestSuite) TestFullOIDCFlow() {
 	assert.Equal(t, http.StatusOK, revokeW.Code)
 
 	// Step 5: Logout
+	s.appSvc.EXPECT().AllowsLogoutRedirect(gomock.Any(), domain.ProtocolOIDC, "app", "https://app.example.com/loggedout").Return(true, nil)
 	logoutW := httptest.NewRecorder()
 	s.server.ServeHTTP(logoutW, httptest.NewRequest(http.MethodGet,
-		"/oauth/v2/logout?post_logout_redirect_uri=https://app.example.com/loggedout", nil))
+		"/oauth/v2/logout?client_id=app&post_logout_redirect_uri=https://app.example.com/loggedout", nil))
 	assert.Equal(t, http.StatusFound, logoutW.Code)
 	assert.Contains(t, logoutW.Header().Get("Location"), "loggedout")
 }

@@ -46,13 +46,15 @@ func (d *TenantKeyDAO) Create(ctx context.Context, tk TenantKey) (int64, error) 
 	now := time.Now().UnixMilli()
 	tk.Ctime = now
 	tk.Utime = now
-	err := d.db.WithContext(ctx).Create(&tk).Error
+	err := transactionDB(ctx, d.db).Create(&tk).Error
 	return tk.ID, err
 }
 
 func (d *TenantKeyDAO) FindByAccessKey(ctx context.Context, ak string) (TenantKey, error) {
 	var tk TenantKey
-	err := d.db.WithContext(ctx).Where("access_key = ?", ak).First(&tk).Error
+	db := d.db.WithContext(ctx)
+	activeTenants := db.Session(&gorm.Session{}).Model(&Tenant{}).Select("id").Where("status = ?", 1)
+	err := db.Where("access_key = ? AND tenant_id IN (?)", ak, activeTenants).First(&tk).Error
 	return tk, err
 }
 

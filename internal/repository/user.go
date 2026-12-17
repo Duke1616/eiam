@@ -10,6 +10,7 @@ import (
 	"github.com/Duke1616/eiam/internal/repository/dao"
 	"github.com/Duke1616/eiam/pkg/sqlx"
 	"github.com/go-webauthn/webauthn/webauthn"
+	"github.com/gotomicro/ego/core/elog"
 	"github.com/samber/lo"
 	"golang.org/x/sync/errgroup"
 	"gorm.io/gorm"
@@ -19,10 +20,22 @@ import (
 //
 //go:generate mockgen -package=repomocks -destination=./mocks/user.mock.go github.com/Duke1616/eiam/internal/repository IUserRepository
 type IUserRepository interface {
+	// WithActiveUsers 让授权写入与账号生命周期操作共用主体锁。
+	WithActiveUsers(ctx context.Context, usernames []string, fn func(context.Context) error) error
+	// CompareAndSetPassword 仅在旧哈希与版本匹配时写入新密码，并推进版本以撤销旧凭据。
+	// 返回 false 且无错误表示更新条件未命中。
+	CompareAndSetPassword(ctx context.Context, id, version int64, oldHash, newHash string) (bool, error)
+	// WithDeletingUser 锁定删除中的账号，并将同库清理纳入同一事务，避免并发清理同一账号。
+	WithDeletingUser(ctx context.Context, id int64, cleanup func(context.Context) error) error
+	// CompareAndSetStatus 同时比较原状态和版本，防止账号回到原状态后仍接受过期操作。
+	// 返回 false 且无错误表示更新条件未命中。
+	CompareAndSetStatus(ctx context.Context, id, version int64, from, to domain.Status) (bool, error)
 	// Create 创建新用户
 	Create(ctx context.Context, u domain.User) (int64, error)
 	// FindById 根据 ID 查找用户 (含全量关联信息)
 	FindById(ctx context.Context, id int64) (domain.User, error)
+	// FindCredentialState 读取账号状态、凭据版本与用户名快照（优先走缓存）
+	FindCredentialState(ctx context.Context, id int64) (domain.CredentialState, error)
 	// FindByIds 批量根据 ID 获取基础用户对象
 	FindByIds(ctx context.Context, ids []int64) ([]domain.User, error)
 	// FindByUsername 根据用户名查找用户
@@ -55,10 +68,8 @@ type IUserRepository interface {
 	UpdateLastLoginAt(ctx context.Context, id int64, loginAt int64) error
 	// UpdateLastActiveTenantID 更新用户最近一次活跃租户 ID
 	UpdateLastActiveTenantID(ctx context.Context, id int64, tenantID int64) error
-	// Delete 删除用户
-	Delete(ctx context.Context, id int64) error
-	// BatchDelete 批量删除用户
-	BatchDelete(ctx context.Context, ids []int64) (int64, error)
+	// Purge 彻底清除用户主体及其名片、外部身份绑定
+	Purge(ctx context.Context, id int64) error
 	// BatchUpsert 批量 Upsert 用户数据
 	BatchUpsert(ctx context.Context, users []domain.User) error
 	// CheckUsersExist 批量检查用户名是否已经在系统中存在
@@ -86,9 +97,12 @@ type IUserRepository interface {
 	// GetPasskeyState 获取并删除 Passkey 状态，防止重放攻击
 	GetPasskeyState(ctx context.Context, token string) (webauthn.SessionData, error)
 	// SetMfaToken 存储 MFA 临时令牌 (5分钟过期)
-	SetMfaToken(ctx context.Context, token string, userID int64) error
-	GetMfaToken(ctx context.Context, token string) (int64, error)
+	SetMfaToken(ctx context.Context, token string, challenge domain.MfaChallenge) error
+	// GetMfaToken 读取挑战绑定的账号和版本，以便拒绝版本已变更的旧挑战。
+	GetMfaToken(ctx context.Context, token string) (domain.MfaChallenge, error)
+	// DeleteMfaToken 使挑战失效，并清除关联的验证码尝试记录。
 	DeleteMfaToken(ctx context.Context, token string) error
+	// IncMfaAttempts 递增并返回挑战的尝试次数，供服务层判断是否耗尽重试机会。
 	IncMfaAttempts(ctx context.Context, token string) (int, error)
 	// UpdateMfa 更新用户 MFA 绑定信息
 	UpdateMfa(ctx context.Context, id int64, mfaType, mfaSecret string) error
@@ -203,6 +217,69 @@ func (repo *userRepository) fullHydration(ctx context.Context, u dao.User) (doma
 	}
 
 	return repo.toDomain(u, up, identities), nil
+}
+
+func (repo *userRepository) WithActiveUsers(ctx context.Context, usernames []string, fn func(context.Context) error) error {
+	return repo.dao.WithActiveUsers(ctx, usernames, fn)
+}
+
+func (repo *userRepository) FindCredentialState(ctx context.Context, id int64) (domain.CredentialState, error) {
+	if repo.cache != nil {
+		if state, err := repo.cache.GetCredentialState(ctx, id); err == nil {
+			return state, nil
+		}
+	}
+	u, err := repo.dao.FindCredentialState(ctx, id)
+	if err != nil {
+		return domain.CredentialState{}, err
+	}
+	state := domain.CredentialState{
+		Username: u.Username,
+		Status:   domain.Status(u.Status),
+		Version:  u.Version,
+	}
+	if repo.cache != nil {
+		_ = repo.cache.SetCredentialState(ctx, id, state)
+	}
+	return state, nil
+}
+
+func (repo *userRepository) deleteCredentialState(ctx context.Context, id int64) error {
+	if repo.cache == nil {
+		return nil
+	}
+	err := repo.cache.DeleteCredentialState(ctx, id)
+	if err != nil {
+		// 瞬时抖动时立即重试一次，避免状态变更后旧缓存残留放行
+		err = repo.cache.DeleteCredentialState(ctx, id)
+	}
+	if err != nil {
+		elog.DefaultLogger.Error("驱逐用户凭据状态缓存失败",
+			elog.Int64("user_id", id),
+			elog.FieldErr(err),
+		)
+	}
+	return err
+}
+
+func (repo *userRepository) CompareAndSetStatus(ctx context.Context, id, version int64, from, to domain.Status) (bool, error) {
+	changed, err := repo.dao.CompareAndSetStatus(ctx, id, version, int(from), int(to))
+	if err == nil && changed {
+		if cacheErr := repo.deleteCredentialState(ctx, id); cacheErr != nil {
+			return true, cacheErr
+		}
+	}
+	return changed, err
+}
+
+func (repo *userRepository) CompareAndSetPassword(ctx context.Context, id, version int64, oldHash, newHash string) (bool, error) {
+	changed, err := repo.dao.CompareAndSetPassword(ctx, id, version, oldHash, newHash)
+	if err == nil && changed {
+		if cacheErr := repo.deleteCredentialState(ctx, id); cacheErr != nil {
+			return true, cacheErr
+		}
+	}
+	return changed, err
 }
 
 func (repo *userRepository) Update(ctx context.Context, u domain.User) (int64, error) {
@@ -364,6 +441,7 @@ func (repo *userRepository) toDomain(u dao.User, up dao.UserProfile, ids []dao.U
 		MfaSecret:          u.MfaSecret,
 		Ctime:              u.Ctime,
 		Utime:              u.Utime,
+		Version:            u.Version,
 		LastLoginAt:        u.LastLoginAt,
 		LastActiveTenantID: u.LastActiveTenantID,
 		Profile: domain.UserProfile{
@@ -407,12 +485,15 @@ func (repo *userRepository) UpdateLastActiveTenantID(ctx context.Context, id int
 	return repo.dao.UpdateLastActiveTenantID(ctx, id, tenantID)
 }
 
-func (repo *userRepository) Delete(ctx context.Context, id int64) error {
-	return repo.dao.Delete(ctx, id)
+func (repo *userRepository) WithDeletingUser(ctx context.Context, id int64, cleanup func(context.Context) error) error {
+	return repo.dao.WithDeletingUser(ctx, id, cleanup)
 }
 
-func (repo *userRepository) BatchDelete(ctx context.Context, ids []int64) (int64, error) {
-	return repo.dao.DeleteByIDs(ctx, ids)
+func (repo *userRepository) Purge(ctx context.Context, id int64) error {
+	if err := repo.dao.Purge(ctx, id); err != nil {
+		return err
+	}
+	return repo.deleteCredentialState(ctx, id)
 }
 
 func (repo *userRepository) DeleteIdentity(ctx context.Context, uid int64, provider, identityID string) error {
@@ -582,11 +663,11 @@ func (repo *userRepository) FindIdentitiesByUserID(ctx context.Context, userID i
 	}), nil
 }
 
-func (repo *userRepository) SetMfaToken(ctx context.Context, token string, userID int64) error {
-	return repo.cache.SetMfaToken(ctx, token, userID)
+func (repo *userRepository) SetMfaToken(ctx context.Context, token string, challenge domain.MfaChallenge) error {
+	return repo.cache.SetMfaToken(ctx, token, challenge)
 }
 
-func (repo *userRepository) GetMfaToken(ctx context.Context, token string) (int64, error) {
+func (repo *userRepository) GetMfaToken(ctx context.Context, token string) (domain.MfaChallenge, error) {
 	return repo.cache.GetMfaToken(ctx, token)
 }
 

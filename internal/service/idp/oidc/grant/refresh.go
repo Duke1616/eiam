@@ -63,20 +63,6 @@ func (h *refreshTokenGrantHandler) Handle(ctx context.Context, req domain.TokenR
 		return nil, fmt.Errorf("refresh_token 归属客户端不匹配")
 	}
 
-	// 3. 执行 Token 轮转 (Token Rotation): 销毁旧 RefreshToken 并写入新 RefreshToken
-	_ = h.cache.DeleteRefreshToken(ctx, req.RefreshToken)
-
-	newRefreshToken, err := GenerateRandomString(32)
-	if err != nil {
-		return nil, fmt.Errorf("生成新 refresh_token 失败: %w", err)
-	}
-
-	session.RefreshToken = newRefreshToken
-	session.CreatedAt = time.Now().Unix()
-	sessBytes, _ := json.Marshal(session)
-	_ = h.cache.SaveRefreshToken(ctx, newRefreshToken, sessBytes)
-	_ = h.cache.TrackUserRefreshToken(ctx, strconv.FormatInt(session.UserID, 10), newRefreshToken)
-
 	// 4. 获取会话绑定租户下的最新标准化用户身份声明
 	userClaims, err := h.claimsResolver.Resolve(ctx, claims.IdentityRef{
 		TenantID: session.TenantID,
@@ -87,6 +73,10 @@ func (h *refreshTokenGrantHandler) Handle(ctx context.Context, req domain.TokenR
 		return nil, fmt.Errorf("解析用户身份声明失败: %w", err)
 	}
 
+	if userClaims.Version != session.Version {
+		return nil, errs.ErrSessionInactive
+	}
+
 	// 5. 统一签发新 AccessToken 与 IDToken
 	accessToken, idToken, err := IssueTokenPair(h.signer, TokenPayload{
 		IssuerURL: issuerURL,
@@ -95,6 +85,24 @@ func (h *refreshTokenGrantHandler) Handle(ctx context.Context, req domain.TokenR
 	})
 	if err != nil {
 		return nil, err
+	}
+
+	newRefreshToken, err := GenerateRandomString(32)
+	if err != nil {
+		return nil, fmt.Errorf("生成新 refresh_token 失败: %w", err)
+	}
+	session.RefreshToken = newRefreshToken
+	session.CreatedAt = time.Now().Unix()
+	next, err := json.Marshal(session)
+	if err != nil {
+		return nil, fmt.Errorf("序列化刷新会话: %w", err)
+	}
+	rotated, err := h.cache.RotateRefreshToken(ctx, strconv.FormatInt(session.UserID, 10), req.RefreshToken, newRefreshToken, data, next)
+	if err != nil {
+		return nil, fmt.Errorf("保存刷新会话: %w", err)
+	}
+	if !rotated {
+		return nil, errs.ErrSessionInactive
 	}
 
 	return &domain.OidcTokenResult{

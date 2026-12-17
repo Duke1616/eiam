@@ -194,18 +194,18 @@ func (c *MockICasServiceBuildSuccessXMLCall) DoAndReturn(f func(*domain.CasValid
 }
 
 // GenerateTicket mocks base method.
-func (m *MockICasService) GenerateTicket(ctx context.Context, userID, tenantID int64, username, service string) (string, error) {
+func (m *MockICasService) GenerateTicket(ctx context.Context, userID, tenantID, version int64, username, service string) (string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GenerateTicket", ctx, userID, tenantID, username, service)
+	ret := m.ctrl.Call(m, "GenerateTicket", ctx, userID, tenantID, version, username, service)
 	ret0, _ := ret[0].(string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GenerateTicket indicates an expected call of GenerateTicket.
-func (mr *MockICasServiceMockRecorder) GenerateTicket(ctx, userID, tenantID, username, service any) *MockICasServiceGenerateTicketCall {
+func (mr *MockICasServiceMockRecorder) GenerateTicket(ctx, userID, tenantID, version, username, service any) *MockICasServiceGenerateTicketCall {
 	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GenerateTicket", reflect.TypeOf((*MockICasService)(nil).GenerateTicket), ctx, userID, tenantID, username, service)
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GenerateTicket", reflect.TypeOf((*MockICasService)(nil).GenerateTicket), ctx, userID, tenantID, version, username, service)
 	return &MockICasServiceGenerateTicketCall{Call: call}
 }
 
@@ -221,13 +221,13 @@ func (c *MockICasServiceGenerateTicketCall) Return(arg0 string, arg1 error) *Moc
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockICasServiceGenerateTicketCall) Do(f func(context.Context, int64, int64, string, string) (string, error)) *MockICasServiceGenerateTicketCall {
+func (c *MockICasServiceGenerateTicketCall) Do(f func(context.Context, int64, int64, int64, string, string) (string, error)) *MockICasServiceGenerateTicketCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockICasServiceGenerateTicketCall) DoAndReturn(f func(context.Context, int64, int64, string, string) (string, error)) *MockICasServiceGenerateTicketCall {
+func (c *MockICasServiceGenerateTicketCall) DoAndReturn(f func(context.Context, int64, int64, int64, string, string) (string, error)) *MockICasServiceGenerateTicketCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

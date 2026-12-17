@@ -66,7 +66,7 @@ func TestCasService_GenerateAndValidateTicket(t *testing.T) {
 			RedirectURIs: []string{"https://gitlab.example.com/callback"},
 		},
 	}, nil)
-	_, err := svc.GenerateTicket(ctx, 1001, 1, "admin", serviceURL)
+	_, err := svc.GenerateTicket(ctx, 1001, 1, 0, "admin", serviceURL)
 	assert.True(t, errors.Is(err, ErrServiceNotRegistered))
 
 	// 1.1 测试跨租户越权访问拦截：用户当前处于租户 3，应用归属租户 2，用户无租户 2 访问权限
@@ -79,7 +79,7 @@ func TestCasService_GenerateAndValidateTicket(t *testing.T) {
 		},
 	}, nil)
 	tenantSvc.EXPECT().CheckUserTenantAccess(gomock.Any(), int64(1001)).Return(false, nil)
-	_, err = svc.GenerateTicket(ctx, 1001, 3, "admin", serviceURL)
+	_, err = svc.GenerateTicket(ctx, 1001, 3, 0, "admin", serviceURL)
 	assert.True(t, errors.Is(err, errs.ErrTenantAccessDenied))
 
 	// 1.2 测试跨租户合法放行：用户当前处于租户 3，应用归属租户 2，用户拥有租户 2 权限 -> 放行且 Ticket 绑定租户 2
@@ -92,7 +92,7 @@ func TestCasService_GenerateAndValidateTicket(t *testing.T) {
 		},
 	}, nil)
 	tenantSvc.EXPECT().CheckUserTenantAccess(gomock.Any(), int64(1001)).Return(true, nil)
-	crossTicket, err := svc.GenerateTicket(ctx, 1001, 3, "admin", serviceURL)
+	crossTicket, err := svc.GenerateTicket(ctx, 1001, 3, 0, "admin", serviceURL)
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(crossTicket, "ST-"))
 	assert.Equal(t, int64(2), c.store[crossTicket].TenantID)
@@ -106,7 +106,7 @@ func TestCasService_GenerateAndValidateTicket(t *testing.T) {
 			RedirectURIs: []string{"https://example.com/core/auth/cas/login/"},
 		},
 	}, nil)
-	ticket, err := svc.GenerateTicket(ctx, 1001, 2, "admin", serviceURL)
+	ticket, err := svc.GenerateTicket(ctx, 1001, 2, 0, "admin", serviceURL)
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(ticket, "ST-"))
 
@@ -127,7 +127,7 @@ func TestCasService_GenerateAndValidateTicket(t *testing.T) {
 			RedirectURIs: []string{"https://example.com/core/auth/cas/login/"},
 		},
 	}, nil)
-	ticket2, err := svc.GenerateTicket(ctx, 1001, 2, "admin", serviceURL)
+	ticket2, err := svc.GenerateTicket(ctx, 1001, 2, 0, "admin", serviceURL)
 	require.NoError(t, err)
 
 	claimsResolver.EXPECT().Resolve(gomock.Any(), claims.IdentityRef{TenantID: 2, UserID: 1001, Username: "admin"}).Return(claims.Claims{
@@ -169,7 +169,7 @@ func TestCasService_GenerateAndValidateTicket(t *testing.T) {
 			RedirectURIs: []string{"https://example.com/core/auth/cas/login/"},
 		},
 	}, nil)
-	ticket3, err := svc.GenerateTicket(ctx, 1001, ctxutil.SystemTenantID, "admin", serviceURL)
+	ticket3, err := svc.GenerateTicket(ctx, 1001, ctxutil.SystemTenantID, 0, "admin", serviceURL)
 	require.NoError(t, err)
 	claimsResolver.EXPECT().Resolve(gomock.Any(), claims.IdentityRef{TenantID: ctxutil.SystemTenantID, UserID: 1001, Username: "admin"}).Return(claims.Claims{
 		UserID:   1001,
@@ -187,4 +187,22 @@ func TestCasService_GenerateAndValidateTicket(t *testing.T) {
 	jsonFailure := svc.BuildFailureJSON("INVALID_TICKET", "票据错误")
 	assert.Equal(t, "INVALID_TICKET", jsonFailure.ServiceResponse.AuthenticationFailure.Code)
 	assert.Equal(t, "票据错误", jsonFailure.ServiceResponse.AuthenticationFailure.Description)
+}
+
+func TestValidateTicketRejectsPreviousVersion(t *testing.T) {
+	ctrl := gomock.NewController(t)
+	resolver := claimsmocks.NewMockIClaimsResolver(ctrl)
+	tickets := newMockCasCache()
+	const service = "https://example.com/callback"
+	tickets.store["ST-old"] = domain.CasTicketData{
+		UserID: 1001, TenantID: 2, Username: "alice", Service: service, Version: 1,
+	}
+	resolver.EXPECT().Resolve(gomock.Any(), claims.IdentityRef{TenantID: 2, UserID: 1001, Username: "alice"}).
+		Return(claims.Claims{UserID: 1001, Version: 2}, nil)
+	svc := &casService{cache: tickets, claimsResolver: resolver}
+
+	result, err := svc.ValidateTicket(context.Background(), "ST-old", service)
+	require.ErrorIs(t, err, ErrTicketInvalid)
+	require.Nil(t, result)
+	require.Empty(t, tickets.store)
 }

@@ -1,6 +1,7 @@
 package user
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 
@@ -79,7 +80,10 @@ func (h *Handler) handleLoginResult(ctx *ginx.Context, result domain.LoginResult
 		}, nil
 	}
 
-	if err := h.issueSession(ctx, result.User.ID, result.User.Username, result.TenantID); err != nil {
+	if err := h.issueSession(ctx, result.User, result.TenantID); err != nil {
+		if errors.Is(err, sessionx.ErrVersionChanged) {
+			return ErrSessionInvalid, err
+		}
 		return ErrInternalServer, err
 	}
 
@@ -95,17 +99,17 @@ func (h *Handler) handleLoginResult(ctx *ginx.Context, result domain.LoginResult
 	}, nil
 }
 
-func (h *Handler) issueSession(ctx *ginx.Context, uid int64, username string, tenantID int64) error {
-	_, err := session.NewSessionBuilder(ctx, uid).
-		SetJwtData(map[string]string{
+func (h *Handler) issueSession(ctx *ginx.Context, user domain.User, tenantID int64) error {
+	_, err := sessionx.Issue(ctx, user.ID, user.Version,
+		map[string]string{
 			"tenant_id": strconv.FormatInt(tenantID, 10),
-			"username":  username,
-		}).
-		SetSessData(map[string]any{
-			"username":  username,
+			"username":  user.Username,
+		},
+		map[string]any{
+			"username":  user.Username,
 			"tenant_id": tenantID,
-		}).
-		Build()
+		},
+	)
 
 	return err
 }

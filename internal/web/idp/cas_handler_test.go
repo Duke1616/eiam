@@ -1,6 +1,7 @@
 package idp
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -10,6 +11,8 @@ import (
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/errs"
 	casmocks "github.com/Duke1616/eiam/internal/service/idp/cas/mocks"
+	idpmocks "github.com/Duke1616/eiam/internal/service/idp/mocks"
+	"github.com/Duke1616/eiam/pkg/sessionx"
 	"github.com/ecodeclub/ginx/session"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -19,6 +22,7 @@ import (
 
 // CasHandlerTestSuite 基于 httptest 覆盖 CAS 协议所有端点的 Web 集成测试套件
 type CasHandlerTestSuite struct {
+	appSvc *idpmocks.MockIService
 	suite.Suite
 	ctrl   *gomock.Controller
 	casSvc *casmocks.MockICasService
@@ -27,7 +31,15 @@ type CasHandlerTestSuite struct {
 
 func (s *CasHandlerTestSuite) SetupTest() {
 	session.SetDefaultProvider(&noopSessionProvider{})
+	previousTracker := sessionx.DefaultTracker()
+	sessionx.SetDefaultTracker(aliveTracker{})
+	sessionx.SetVersionLookup(func(context.Context, int64) (int64, error) { return 0, nil })
+	s.T().Cleanup(func() {
+		sessionx.SetDefaultTracker(previousTracker)
+		sessionx.SetVersionLookup(nil)
+	})
 	s.ctrl = gomock.NewController(s.T())
+	s.appSvc = idpmocks.NewMockIService(s.ctrl)
 	s.casSvc = casmocks.NewMockICasService(s.ctrl)
 
 	gin.SetMode(gin.TestMode)
@@ -38,7 +50,8 @@ func (s *CasHandlerTestSuite) SetupTest() {
 	engine.Use(func(c *gin.Context) {
 		if c.GetHeader("X-Anonymous") != "true" {
 			sp := session.NewMemorySession(session.Claims{
-				Uid: 100,
+				Data: map[string]string{"version": "0"},
+				Uid:  100,
 			})
 			_ = sp.Set(c.Request.Context(), "username", "alice")
 			_ = sp.Set(c.Request.Context(), "tenant_id", int64(1))
@@ -47,7 +60,7 @@ func (s *CasHandlerTestSuite) SetupTest() {
 		c.Next()
 	})
 
-	hdl := NewHandler(nil, nil, s.casSvc, nil)
+	hdl := NewHandler(s.appSvc, nil, s.casSvc, nil)
 	hdl.PublicRoutes(engine)
 	s.server = engine
 }
@@ -83,19 +96,19 @@ func (s *CasHandlerTestSuite) TestCasLogin() {
 			wantBody:  "非法的目标服务地址 (service 必须为完整绝对 URL)",
 		},
 		{
-			name:        "未登录访问跳转登录页",
-			targetURL:   "/cas/login?service=" + url.QueryEscape("https://jumpserver.example.com/callback"),
-			isAnonymous: true,
-			mockSetup:   func() {},
-			wantCode:    http.StatusFound,
+			name:         "未登录访问跳转登录页",
+			targetURL:    "/cas/login?service=" + url.QueryEscape("https://jumpserver.example.com/callback"),
+			isAnonymous:  true,
+			mockSetup:    func() {},
+			wantCode:     http.StatusFound,
 			wantLocation: "/login?redirect=" + url.QueryEscape("/cas/login?service="+url.QueryEscape("https://jumpserver.example.com/callback")),
 		},
 		{
-			name:        "未登录但带 gateway=true 规范直跳目标服务",
-			targetURL:   "/cas/login?gateway=true&service=" + url.QueryEscape("https://jumpserver.example.com/callback"),
-			isAnonymous: true,
-			mockSetup:   func() {},
-			wantCode:    http.StatusFound,
+			name:         "未登录但带 gateway=true 规范直跳目标服务",
+			targetURL:    "/cas/login?gateway=true&service=" + url.QueryEscape("https://jumpserver.example.com/callback"),
+			isAnonymous:  true,
+			mockSetup:    func() {},
+			wantCode:     http.StatusFound,
 			wantLocation: "https://jumpserver.example.com/callback",
 		},
 		{
@@ -103,7 +116,7 @@ func (s *CasHandlerTestSuite) TestCasLogin() {
 			targetURL: "/cas/login?service=" + url.QueryEscape("https://jumpserver.example.com/callback"),
 			mockSetup: func() {
 				s.casSvc.EXPECT().
-					GenerateTicket(gomock.Any(), int64(100), int64(1), "alice", "https://jumpserver.example.com/callback").
+					GenerateTicket(gomock.Any(), int64(100), int64(1), int64(0), "alice", "https://jumpserver.example.com/callback").
 					Return("ST-987654321", nil)
 			},
 			wantCode:     http.StatusFound,
@@ -114,7 +127,7 @@ func (s *CasHandlerTestSuite) TestCasLogin() {
 			targetURL: "/cas/login?service=" + url.QueryEscape("https://malicious.example.com/callback"),
 			mockSetup: func() {
 				s.casSvc.EXPECT().
-					GenerateTicket(gomock.Any(), int64(100), int64(1), "alice", "https://malicious.example.com/callback").
+					GenerateTicket(gomock.Any(), int64(100), int64(1), int64(0), "alice", "https://malicious.example.com/callback").
 					Return("", errs.ErrCasServiceNotRegistered)
 			},
 			wantCode: http.StatusForbidden,
@@ -125,7 +138,7 @@ func (s *CasHandlerTestSuite) TestCasLogin() {
 			targetURL: "/cas/login?service=" + url.QueryEscape("https://other-tenant.example.com/callback"),
 			mockSetup: func() {
 				s.casSvc.EXPECT().
-					GenerateTicket(gomock.Any(), int64(100), int64(1), "alice", "https://other-tenant.example.com/callback").
+					GenerateTicket(gomock.Any(), int64(100), int64(1), int64(0), "alice", "https://other-tenant.example.com/callback").
 					Return("", errs.ErrTenantAccessDenied)
 			},
 			wantCode: http.StatusForbidden,
@@ -136,7 +149,7 @@ func (s *CasHandlerTestSuite) TestCasLogin() {
 			targetURL: "/cas/login?service=" + url.QueryEscape("https://jumpserver.example.com/callback"),
 			mockSetup: func() {
 				s.casSvc.EXPECT().
-					GenerateTicket(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
+					GenerateTicket(gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any(), gomock.Any()).
 					Return("", errors.New("redis connection error"))
 			},
 			wantCode: http.StatusInternalServerError,
@@ -343,6 +356,7 @@ func (s *CasHandlerTestSuite) TestCasValidate() {
 
 func (s *CasHandlerTestSuite) TestCasLogout() {
 	s.Run("提供目标 service 重定向回目标", func() {
+		s.appSvc.EXPECT().AllowsLogoutRedirect(gomock.Any(), domain.ProtocolCAS, "", "https://app.com/bye").Return(true, nil)
 		req := httptest.NewRequest(http.MethodGet, "/cas/logout?service="+url.QueryEscape("https://app.com/bye"), nil)
 		w := httptest.NewRecorder()
 		s.server.ServeHTTP(w, req)
@@ -352,12 +366,22 @@ func (s *CasHandlerTestSuite) TestCasLogout() {
 	})
 
 	s.Run("提供 url 参数重定向回目标", func() {
+		s.appSvc.EXPECT().AllowsLogoutRedirect(gomock.Any(), domain.ProtocolCAS, "", "https://app.com/bye2").Return(true, nil)
 		req := httptest.NewRequest(http.MethodGet, "/cas/logout?url="+url.QueryEscape("https://app.com/bye2"), nil)
 		w := httptest.NewRecorder()
 		s.server.ServeHTTP(w, req)
 
 		assert.Equal(s.T(), http.StatusFound, w.Code)
 		assert.Equal(s.T(), "https://app.com/bye2", w.Header().Get("Location"))
+	})
+
+	s.Run("未登记回跳地址被拒绝", func() {
+		s.appSvc.EXPECT().AllowsLogoutRedirect(gomock.Any(), domain.ProtocolCAS, "", "https://app.com/unregistered").Return(false, nil)
+		req := httptest.NewRequest(http.MethodGet, "/cas/logout?service="+url.QueryEscape("https://app.com/unregistered"), nil)
+		w := httptest.NewRecorder()
+		s.server.ServeHTTP(w, req)
+		assert.Equal(s.T(), http.StatusBadRequest, w.Code)
+		assert.Empty(s.T(), w.Header().Get("Location"))
 	})
 
 	s.Run("未提供目标重定向回系统登录页", func() {

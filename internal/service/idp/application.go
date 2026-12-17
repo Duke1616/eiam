@@ -5,6 +5,8 @@ import (
 	crypto_rand "crypto/rand"
 	"encoding/base64"
 	"fmt"
+	"net/url"
+	"slices"
 
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/errs"
@@ -17,6 +19,8 @@ import (
 //
 //go:generate mockgen -source=./application.go -package=idpmocks -destination=./mocks/application.mock.go -typed IService
 type IService interface {
+	// AllowsLogoutRedirect 仅允许协议对应应用中精确登记的回跳地址。
+	AllowsLogoutRedirect(ctx context.Context, protocol domain.Protocol, clientID, target string) (bool, error)
 	// Create 创建新的接入应用并生成初次客户端密钥
 	Create(ctx context.Context, app domain.Application) (domain.Application, error)
 	// Update 更新接入应用基础信息与回调白名单
@@ -112,6 +116,31 @@ func (s *applicationService) ResetSecret(ctx context.Context, id int64) (string,
 	return newRawSecret, nil
 }
 
+func (s *applicationService) AllowsLogoutRedirect(ctx context.Context, protocol domain.Protocol, clientID, target string) (bool, error) {
+	parsed, err := url.Parse(target)
+	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.Fragment != "" ||
+		(parsed.Scheme != "https" && parsed.Scheme != "http") {
+		return false, nil
+	}
+	if protocol == domain.ProtocolOIDC && clientID == "" {
+		return false, nil
+	}
+	if clientID != "" {
+		app, err := s.repo.FindByClientID(ctx, clientID)
+		if err != nil {
+			return false, fmt.Errorf("查询退出回跳应用: %w", err)
+		}
+		return app.SupportsProtocol(protocol) && slices.Contains(app.RedirectURIs, target) && app.HasRedirectURI(target), nil
+	}
+	apps, err := s.repo.FindAll(ctx)
+	if err != nil {
+		return false, fmt.Errorf("查询退出回跳白名单: %w", err)
+	}
+	return slices.ContainsFunc(apps, func(app domain.Application) bool {
+		return app.SupportsProtocol(protocol) && slices.Contains(app.RedirectURIs, target) && app.HasRedirectURI(target)
+	}), nil
+}
+
 func (s *applicationService) GetByID(ctx context.Context, id int64) (domain.Application, error) {
 	app, err := s.repo.FindByID(ctx, id)
 	if err != nil {
@@ -172,4 +201,3 @@ func generateRandomString(byteLen int) (string, error) {
 	}
 	return base64.RawURLEncoding.EncodeToString(b), nil
 }
-

@@ -16,6 +16,7 @@ import (
 
 // IKeySigner 提取 JWT 签名所需的最小接口契约
 type IKeySigner interface {
+	// SignJWT 用当前签名密钥签发声明。
 	SignJWT(claims jwt.Claims) (string, error)
 }
 
@@ -83,14 +84,14 @@ func IssueTokenPair(signer IKeySigner, payload TokenPayload, opts ...func(*Token
 	trimmedIssuer := strings.TrimRight(payload.IssuerURL, "/")
 	now := o.nowFunc()
 
-	// 1. 签发 ID Token（含 Nonce，TTL 较短）
-	idToken, err = signer.SignJWT(buildClaims(payload, trimmedIssuer, now, o.IDTokenTTL, payload.Nonce))
+	// 1. 签发 ID Token（含 Nonce，TTL 较短，不暴露内部凭据版本号）
+	idToken, err = signer.SignJWT(buildClaims(payload, trimmedIssuer, now, o.IDTokenTTL, payload.Nonce, false))
 	if err != nil {
 		return "", "", fmt.Errorf("签发 ID Token 失败: %w", err)
 	}
 
-	// 2. 签发 Access Token（不含 Nonce，TTL 较长）
-	accessToken, err = signer.SignJWT(buildClaims(payload, trimmedIssuer, now, o.AccessTokenTTL, ""))
+	// 2. 签发 Access Token（不含 Nonce，TTL 较长，携带 Version 供 VerifyAccessToken 校验吊销状态）
+	accessToken, err = signer.SignJWT(buildClaims(payload, trimmedIssuer, now, o.AccessTokenTTL, "", true))
 	if err != nil {
 		return "", "", fmt.Errorf("签发 Access Token 失败: %w", err)
 	}
@@ -98,8 +99,12 @@ func IssueTokenPair(signer IKeySigner, payload TokenPayload, opts ...func(*Token
 	return accessToken, idToken, nil
 }
 
-// buildClaims 构造标准 OIDC Claims（IDToken 与 AccessToken 共享同一结构，仅 TTL 与 Nonce 有别）
-func buildClaims(payload TokenPayload, issuer string, now time.Time, ttl time.Duration, nonce string) domain.IDTokenClaims {
+// buildClaims 构造标准 OIDC Claims（IDToken 与 AccessToken 共享同一结构，仅 TTL、Nonce 与 Version 有别）
+func buildClaims(payload TokenPayload, issuer string, now time.Time, ttl time.Duration, nonce string, includeVersion bool) domain.IDTokenClaims {
+	var version int64
+	if includeVersion {
+		version = payload.Claims.Version
+	}
 	return domain.IDTokenClaims{
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    issuer,
@@ -110,6 +115,7 @@ func buildClaims(payload TokenPayload, issuer string, now time.Time, ttl time.Du
 			ID:        uuid.New().String(),
 		},
 		PreferredUsername: payload.Claims.Username,
+		Version:           version,
 		Nickname:          payload.Claims.Nickname,
 		Email:             payload.Claims.Email,
 		EmailVerified:     payload.Claims.Email != "",

@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/Duke1616/eiam/pkg/gormx"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
@@ -49,6 +50,8 @@ type IGroupDAO interface {
 	BindMembers(ctx context.Context, bindings []UserGroup) error
 	// UnbindMembers 批量解绑用户组成员关系
 	UnbindMembers(ctx context.Context, groupID int64, userIDs []int64) error
+	// DeleteMembersByUser 跨租户清除该用户的全部组成员关系
+	DeleteMembersByUser(ctx context.Context, userID int64) error
 	// ListMembers 分页查询该用户组下的成员列表，支持按关键字搜索
 	ListMembers(ctx context.Context, groupID int64, offset, limit int64, keyword string) ([]User, int64, error)
 	// CountMembers 获取该用户组下的成员数量
@@ -149,7 +152,7 @@ func (dao *groupDAO) BindMembers(ctx context.Context, bindings []UserGroup) erro
 	for i := range bindings {
 		bindings[i].Ctime = now
 	}
-	return dao.db.WithContext(ctx).Clauses(clause.OnConflict{
+	return transactionDB(ctx, dao.db).Clauses(clause.OnConflict{
 		DoNothing: true,
 	}).Create(&bindings).Error
 }
@@ -159,6 +162,12 @@ func (dao *groupDAO) UnbindMembers(ctx context.Context, groupID int64, userIDs [
 		return nil
 	}
 	return dao.db.WithContext(ctx).Where("group_id = ? AND user_id IN ?", groupID, userIDs).Delete(&UserGroup{}).Error
+}
+
+// DeleteMembersByUser 删除账号时使用，必须显式提权跨租户清理，否则其他租户的残留关系会让同名账号继承旧成员身份
+func (dao *groupDAO) DeleteMembersByUser(ctx context.Context, userID int64) error {
+	ctx = gormx.IgnoreTenantContext(ctx)
+	return transactionDB(ctx, dao.db).Where("user_id = ?", userID).Delete(&UserGroup{}).Error
 }
 
 func (dao *groupDAO) ListMembers(ctx context.Context, groupID int64, offset, limit int64, keyword string) ([]User, int64, error) {

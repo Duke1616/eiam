@@ -19,20 +19,22 @@ import (
 
 type Handler struct {
 	capability.IRegistry
-	userSvc     usersvc.IUserService
-	coordinator usersvc.IAuthCoordinator
-	tenantSvc   tenant.ITenantService
-	ldapSvc     ldap.ILdapService
-	idsSvc      idsource.IService
-	passkeySvc  passkey.IPasskeyService
-	permSvc     permsvc.IPermissionService
-	tokenSvc    tokensvc.IPersonalTokenService
-	logger      *elog.Component
+	userSvc      usersvc.IUserService
+	coordinator  usersvc.IAuthCoordinator
+	lifecycleSvc usersvc.ILifecycleService
+	tenantSvc    tenant.ITenantService
+	ldapSvc      ldap.ILdapService
+	idsSvc       idsource.IService
+	passkeySvc   passkey.IPasskeyService
+	permSvc      permsvc.IPermissionService
+	tokenSvc     tokensvc.IPersonalTokenService
+	logger       *elog.Component
 }
 
 func NewUserHandler(
 	userSvc usersvc.IUserService,
 	coordinator usersvc.IAuthCoordinator,
+	lifecycleSvc usersvc.ILifecycleService,
 	tenantSvc tenant.ITenantService,
 	ldapSvc ldap.ILdapService,
 	idsSvc idsource.IService,
@@ -41,16 +43,17 @@ func NewUserHandler(
 	tokenSvc tokensvc.IPersonalTokenService,
 ) *Handler {
 	return &Handler{
-		IRegistry:   capability.NewRegistry("iam", "user", "用户管理"),
-		userSvc:     userSvc,
-		coordinator: coordinator,
-		tenantSvc:   tenantSvc,
-		ldapSvc:     ldapSvc,
-		idsSvc:      idsSvc,
-		passkeySvc:  passkeySvc,
-		permSvc:     permSvc,
-		tokenSvc:    tokenSvc,
-		logger:      elog.DefaultLogger,
+		IRegistry:    capability.NewRegistry("iam", "user", "用户管理"),
+		userSvc:      userSvc,
+		coordinator:  coordinator,
+		lifecycleSvc: lifecycleSvc,
+		tenantSvc:    tenantSvc,
+		ldapSvc:      ldapSvc,
+		idsSvc:       idsSvc,
+		passkeySvc:   passkeySvc,
+		permSvc:      permSvc,
+		tokenSvc:     tokenSvc,
+		logger:       elog.DefaultLogger,
 	}
 }
 
@@ -117,10 +120,19 @@ func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
 			Needs(permission.User.Get).Route(),
 	)
 	g.DELETE("/delete/:id", ginx.W(h.Delete),
-		h.Define("删除用户", "delete").Route(),
+		h.Define("删除用户", "delete").Scope(capability.ScopeSystem).Route(),
 	)
 	g.POST("/batch_delete", ginx.B[BatchDeleteReq](h.BatchDelete),
-		h.Define("批量删除用户", "batch_delete").Route(),
+		h.Define("批量删除用户", "batch_delete").Scope(capability.ScopeSystem).Route(),
+	)
+	g.POST("/disable", ginx.B[DisableUserReq](h.Disable),
+		h.Define("停用用户", "disable").Scope(capability.ScopeSystem).Route(),
+	)
+	g.POST("/enable", ginx.B[EnableUserReq](h.Enable),
+		h.Define("启用用户", "enable").Scope(capability.ScopeSystem).Route(),
+	)
+	g.GET("/linkage", ginx.W(h.Linkage),
+		h.Define("停用联动预览", "linkage").Scope(capability.ScopeSystem).Route(),
 	)
 
 	// 列表与详情属于不同细粒度权限：view 为列表权限，get 为单体详情权限

@@ -12,6 +12,7 @@ import (
 	idpmocks "github.com/Duke1616/eiam/internal/service/idp/mocks"
 	samlsvc "github.com/Duke1616/eiam/internal/service/idp/saml"
 	samlmocks "github.com/Duke1616/eiam/internal/service/idp/saml/mocks"
+	"github.com/Duke1616/eiam/pkg/sessionx"
 	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/crewjam/saml"
 	"github.com/ecodeclub/ginx/session"
@@ -31,6 +32,13 @@ type SamlHandlerTestSuite struct {
 
 func (s *SamlHandlerTestSuite) SetupTest() {
 	session.SetDefaultProvider(&noopSessionProvider{})
+	previousTracker := sessionx.DefaultTracker()
+	sessionx.SetDefaultTracker(aliveTracker{})
+	sessionx.SetVersionLookup(func(context.Context, int64) (int64, error) { return 0, nil })
+	s.T().Cleanup(func() {
+		sessionx.SetDefaultTracker(previousTracker)
+		sessionx.SetVersionLookup(nil)
+	})
 	s.ctrl = gomock.NewController(s.T())
 	s.appSvc = idpmocks.NewMockIService(s.ctrl)
 	s.samlSvc = samlmocks.NewMockISamlService(s.ctrl)
@@ -44,7 +52,8 @@ func (s *SamlHandlerTestSuite) SetupTest() {
 	engine.Use(func(c *gin.Context) {
 		if c.GetHeader("X-Anonymous") != "true" {
 			sp := session.NewMemorySession(session.Claims{
-				Uid: 200,
+				Data: map[string]string{"version": "0"},
+				Uid:  200,
 			})
 			_ = sp.Set(c.Request.Context(), "username", "alice")
 			_ = sp.Set(c.Request.Context(), "tenant_id", int64(10))

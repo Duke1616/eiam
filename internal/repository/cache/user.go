@@ -2,6 +2,7 @@ package cache
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"time"
 
@@ -36,14 +37,21 @@ type IUserCache interface {
 	SetPasskeyState(ctx context.Context, token string, data webauthn.SessionData) error
 	// GetPasskeyState 获取并删除 Passkey 状态，防止重放攻击
 	GetPasskeyState(ctx context.Context, token string) (webauthn.SessionData, error)
-	// SetMfaToken 存储 MFA 临时令牌 (5分钟过期)
-	SetMfaToken(ctx context.Context, token string, userID int64) error
-	// GetMfaToken 获取 MFA 临时令牌对应的 UID
-	GetMfaToken(ctx context.Context, token string) (int64, error)
+	// SetMfaToken 记录挑战发起时的凭据版本，使账号停用后无法继续使用旧挑战。
+	SetMfaToken(ctx context.Context, token string, challenge domain.MfaChallenge) error
+	// GetMfaToken 读取挑战绑定的账号和凭据版本。
+	GetMfaToken(ctx context.Context, token string) (domain.MfaChallenge, error)
 	// DeleteMfaToken 销毁 MFA 临时令牌
 	DeleteMfaToken(ctx context.Context, token string) error
 	// IncMfaAttempts 增加 MFA 验证失败次数
 	IncMfaAttempts(ctx context.Context, token string) (int, error)
+
+	// GetCredentialState 读取用户凭据状态缓存
+	GetCredentialState(ctx context.Context, uid int64) (domain.CredentialState, error)
+	// SetCredentialState 写入用户凭据状态缓存
+	SetCredentialState(ctx context.Context, uid int64, state domain.CredentialState) error
+	// DeleteCredentialState 驱逐用户凭据状态缓存
+	DeleteCredentialState(ctx context.Context, uid int64) error
 }
 
 // userCache 实现了 IUserCache 接口
@@ -120,14 +128,26 @@ func (c *userCache) lockoutKey(ctx context.Context, username string) string {
 	return fmt.Sprintf("eiam:tenant:%d:user:lockout:%s", tid, username)
 }
 
-func (c *userCache) SetMfaToken(ctx context.Context, token string, userID int64) error {
+func (c *userCache) SetMfaToken(ctx context.Context, token string, challenge domain.MfaChallenge) error {
 	key := fmt.Sprintf("eiam:user:mfa_token:%s", token)
-	return c.client.Set(ctx, key, userID, 5*time.Minute).Err()
+	value, err := json.Marshal(challenge)
+	if err != nil {
+		return fmt.Errorf("编码 MFA 挑战: %w", err)
+	}
+	return c.client.Set(ctx, key, value, 5*time.Minute).Err()
 }
 
-func (c *userCache) GetMfaToken(ctx context.Context, token string) (int64, error) {
+func (c *userCache) GetMfaToken(ctx context.Context, token string) (domain.MfaChallenge, error) {
 	key := fmt.Sprintf("eiam:user:mfa_token:%s", token)
-	return c.client.Get(ctx, key).Int64()
+	value, err := c.client.Get(ctx, key).Result()
+	if err != nil {
+		return domain.MfaChallenge{}, fmt.Errorf("读取 MFA 挑战: %w", err)
+	}
+	var challenge domain.MfaChallenge
+	if err := json.Unmarshal([]byte(value), &challenge); err != nil {
+		return domain.MfaChallenge{}, fmt.Errorf("解码 MFA 挑战: %w", err)
+	}
+	return challenge, nil
 }
 
 func (c *userCache) DeleteMfaToken(ctx context.Context, token string) error {
@@ -147,4 +167,34 @@ func (c *userCache) IncMfaAttempts(ctx context.Context, token string) (int, erro
 		return 0, err
 	}
 	return int(incr.Val()), nil
+}
+
+const credentialStateTTL = time.Minute
+
+func (c *userCache) credentialStateKey(uid int64) string {
+	return fmt.Sprintf("eiam:user:cred_state:%d", uid)
+}
+
+func (c *userCache) GetCredentialState(ctx context.Context, uid int64) (domain.CredentialState, error) {
+	value, err := c.client.Get(ctx, c.credentialStateKey(uid)).Result()
+	if err != nil {
+		return domain.CredentialState{}, err
+	}
+	var state domain.CredentialState
+	if err := json.Unmarshal([]byte(value), &state); err != nil {
+		return domain.CredentialState{}, fmt.Errorf("解码凭据状态缓存: %w", err)
+	}
+	return state, nil
+}
+
+func (c *userCache) SetCredentialState(ctx context.Context, uid int64, state domain.CredentialState) error {
+	value, err := json.Marshal(state)
+	if err != nil {
+		return fmt.Errorf("编码凭据状态缓存: %w", err)
+	}
+	return c.client.Set(ctx, c.credentialStateKey(uid), value, credentialStateTTL).Err()
+}
+
+func (c *userCache) DeleteCredentialState(ctx context.Context, uid int64) error {
+	return c.client.Del(ctx, c.credentialStateKey(uid)).Err()
 }

@@ -88,40 +88,40 @@ func TestPolicyRepository_GetPolicyByCode(t *testing.T) {
 
 func TestPolicyRepository_GetAttachedBySubjects(t *testing.T) {
 	testCases := []struct {
-		name        string
-		subjects    []domain.Subject
-		mock        func(ctrl *gomock.Controller) (dao.IPolicyDAO, cache.IPolicyCache)
-		wantResult  map[string][]domain.Policy
-		wantErr     error
+		name       string
+		subjects   []domain.Subject
+		mock       func(ctrl *gomock.Controller) (dao.IPolicyDAO, cache.IPolicyCache)
+		wantResult map[string][]domain.Policy
+		wantErr    error
 	}{
 		{
 			name:     "全部命中主体挂载与详情缓存完全不查库",
-			subjects: []domain.Subject{{Type: "user", ID: "alice"}},
+			subjects: []domain.Subject{{Type: "role", ID: "alice"}},
 			mock: func(ctrl *gomock.Controller) (dao.IPolicyDAO, cache.IPolicyCache) {
 				d := daomocks.NewMockIPolicyDAO(ctrl)
 				c := cachemocks.NewMockIPolicyCache(ctrl)
 				// 第一阶段：命中挂载 codes
-				c.EXPECT().GetAttachedCodes(gomock.Any(), int64(1), "user", "alice").
-					Return([]string{"p1"}, true, nil)
+				c.EXPECT().BatchGetAttachedCodes(gomock.Any(), int64(1), []domain.Subject{{Type: "role", ID: "alice"}}).
+					Return(map[string][]string{"role:alice": {"p1"}}, nil, nil)
 				// 第二阶段：命中详情缓存
 				c.EXPECT().GetPoliciesByCodes(gomock.Any(), int64(1), []string{"p1"}).
 					Return(map[string]domain.Policy{"p1": {Code: "p1"}}, nil, nil)
 				return d, c
 			},
 			wantResult: map[string][]domain.Policy{
-				"user:alice": {{Code: "p1"}},
+				"role:alice": {{Code: "p1"}},
 			},
 			wantErr: nil,
 		},
 		{
-			name:     "挂载缓存未命中查库并回填两级缓存防穿透",
+			name:     "用户挂载缓存未命中时查库并回填",
 			subjects: []domain.Subject{{Type: "user", ID: "bob"}},
 			mock: func(ctrl *gomock.Controller) (dao.IPolicyDAO, cache.IPolicyCache) {
 				d := daomocks.NewMockIPolicyDAO(ctrl)
 				c := cachemocks.NewMockIPolicyCache(ctrl)
 				// 第一阶段：挂载缓存未命中
-				c.EXPECT().GetAttachedCodes(gomock.Any(), int64(1), "user", "bob").
-					Return(nil, false, nil)
+				c.EXPECT().BatchGetAttachedCodes(gomock.Any(), int64(1), []domain.Subject{{Type: "user", ID: "bob"}}).
+					Return(map[string][]string{}, []domain.Subject{{Type: "user", ID: "bob"}}, nil)
 				// 查库获取分配关系
 				d.EXPECT().GetCodesBySubjects(gomock.Any(), []domain.Subject{{Type: "user", ID: "bob"}}).
 					Return([]dao.PolicyAssignment{
@@ -130,7 +130,6 @@ func TestPolicyRepository_GetAttachedBySubjects(t *testing.T) {
 				// 回填挂载关系缓存
 				c.EXPECT().SetAttachedCodes(gomock.Any(), int64(1), "user", "bob", []string{"p2"}).
 					Return(nil)
-
 				// 第二阶段：详情缓存未命中
 				c.EXPECT().GetPoliciesByCodes(gomock.Any(), int64(1), []string{"p2"}).
 					Return(map[string]domain.Policy{}, []string{"p2"}, nil)
@@ -158,8 +157,8 @@ func TestPolicyRepository_GetAttachedBySubjects(t *testing.T) {
 				d := daomocks.NewMockIPolicyDAO(ctrl)
 				c := cachemocks.NewMockIPolicyCache(ctrl)
 				// 第一阶段：挂载缓存依然有效
-				c.EXPECT().GetAttachedCodes(gomock.Any(), int64(1), "role", "admin").
-					Return([]string{"p_admin"}, true, nil)
+				c.EXPECT().BatchGetAttachedCodes(gomock.Any(), int64(1), []domain.Subject{{Type: "role", ID: "admin"}}).
+					Return(map[string][]string{"role:admin": {"p_admin"}}, nil, nil)
 				// 第二阶段：详情缓存因为管理员修改已被淘汰 (missingCodes 包含 p_admin)
 				c.EXPECT().GetPoliciesByCodes(gomock.Any(), int64(1), []string{"p_admin"}).
 					Return(map[string]domain.Policy{}, []string{"p_admin"}, nil)
@@ -223,6 +222,22 @@ func TestPolicyRepository_Invalidations(t *testing.T) {
 		assert.NoError(t, err)
 
 		err = repo.Detach(ctx, "user", "alice", "p1")
+		assert.NoError(t, err)
+	})
+
+	t.Run("DetachAllFromUser跨租户驱逐用户名挂载缓存", func(t *testing.T) {
+		ctrl := gomock.NewController(t)
+		defer ctrl.Finish()
+
+		d := daomocks.NewMockIPolicyDAO(ctrl)
+		c := cachemocks.NewMockIPolicyCache(ctrl)
+
+		d.EXPECT().DeleteAssignmentsBySubject(gomock.Any(), domain.SubjectTypeUser, "alice").Return(nil)
+		c.EXPECT().DeleteAttachedForAllTenants(gomock.Any(), domain.SubjectTypeUser, "alice").Return(nil)
+
+		repo := NewPolicyRepository(d, c)
+
+		err := repo.DetachAllFromUser(context.Background(), "alice")
 		assert.NoError(t, err)
 	})
 

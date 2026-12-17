@@ -53,6 +53,7 @@ func (h *clientCredentialsGrantHandler) Handle(ctx context.Context, req domain.T
 	now := time.Now()
 	ttl := 2 * time.Hour
 	claims := domain.IDTokenClaims{
+		ClientCredentials: true,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    strings.TrimRight(issuerURL, "/"),
 			Subject:   app.ClientID, // M2M 模式下主体即为客户端应用自身标识

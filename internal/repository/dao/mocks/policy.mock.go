@@ -159,6 +159,20 @@ func (mr *MockIPolicyDAOMockRecorder) Delete(ctx, code any) *gomock.Call {
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Delete", reflect.TypeOf((*MockIPolicyDAO)(nil).Delete), ctx, code)
 }
 
+// DeleteAssignmentsBySubject mocks base method.
+func (m *MockIPolicyDAO) DeleteAssignmentsBySubject(ctx context.Context, subType, subCode string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteAssignmentsBySubject", ctx, subType, subCode)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteAssignmentsBySubject indicates an expected call of DeleteAssignmentsBySubject.
+func (mr *MockIPolicyDAOMockRecorder) DeleteAssignmentsBySubject(ctx, subType, subCode any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteAssignmentsBySubject", reflect.TypeOf((*MockIPolicyDAO)(nil).DeleteAssignmentsBySubject), ctx, subType, subCode)
+}
+
 // GetAttachedPoliciesWithFilter mocks base method.
 func (m *MockIPolicyDAO) GetAttachedPoliciesWithFilter(ctx context.Context, subType, subCode string, offset, limit int64, keyword string, policyType uint8) ([]dao.Policy, int64, error) {
 	m.ctrl.T.Helper()

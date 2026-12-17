@@ -2,6 +2,7 @@ package ioc
 
 import (
 	"net"
+	"time"
 
 	auditevt "github.com/Duke1616/eiam/internal/event/audit"
 	"github.com/Duke1616/eiam/internal/pkg/middleware"
@@ -19,6 +20,7 @@ import (
 	tenanthdl "github.com/Duke1616/eiam/internal/web/tenant"
 	"github.com/Duke1616/eiam/internal/web/user"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
+	"github.com/Duke1616/eiam/pkg/sessionx"
 	"github.com/Duke1616/eiam/pkg/web/capability"
 	pkgmiddleware "github.com/Duke1616/eiam/pkg/web/middleware"
 	"github.com/ecodeclub/ginx/session"
@@ -68,8 +70,8 @@ func InitGinWebServer(sp session.Provider, listener net.Listener, mdls []gin.Han
 	auditHdl.PublicRoutes(server.Engine)
 	idpHdl.PublicRoutes(server.Engine)
 
-	// 2. 登录层：验证是否登录
-	server.Use(session.CheckLoginMiddleware())
+	// 续期必须在吊销校验之后，并与索引有效期同步。
+	server.Use(sessionx.Authenticate(sp, 30*time.Minute))
 
 	// 2.1 租户身份构建
 	server.Use(tenancyBuilder.Build())

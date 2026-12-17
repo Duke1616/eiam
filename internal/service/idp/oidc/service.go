@@ -27,6 +27,7 @@ import (
 
 // AuthorizeRequest 授权码发起请求参数
 type AuthorizeRequest struct {
+	Version             int64
 	ClientID            string   `json:"client_id"`
 	RedirectURI         string   `json:"redirect_uri"`
 	ResponseType        string   `json:"response_type"`
@@ -183,6 +184,7 @@ func (s *service) initiateConsentFlow(
 
 	consentInfo := domain.ConsentInfo{
 		ConsentID:           consentID,
+		Version:             req.Version,
 		ClientID:            app.ClientID,
 		ClientName:          app.Name,
 		ClientLogo:          app.Logo,
@@ -255,6 +257,7 @@ func (s *service) ConfirmConsent(ctx context.Context, consentID string, approved
 
 	req := AuthorizeRequest{
 		ClientID:            info.ClientID,
+		Version:             info.Version,
 		RedirectURI:         info.RedirectURI,
 		ResponseType:        "code",
 		Scopes:              info.Scopes,
@@ -321,10 +324,14 @@ func (s *service) RevokeToken(ctx context.Context, token, tokenTypeHint, clientI
 	}
 
 	// 1. 若为 RefreshToken，直接从 Redis 会话中移除
-	_ = s.cache.DeleteRefreshToken(ctx, token)
+	if err = s.cache.DeleteRefreshToken(ctx, token); err != nil {
+		return fmt.Errorf("撤销刷新令牌: %w", err)
+	}
 
 	// 2. 将 Token 加入黑名单缓存 (24 小时过期)
-	_ = s.cache.RevokeToken(ctx, token, 24*time.Hour)
+	if err = s.cache.RevokeToken(ctx, token, 24*time.Hour); err != nil {
+		return fmt.Errorf("保存令牌吊销状态: %w", err)
+	}
 
 	s.recordAudit(ctx, client.TenantID, "revoke_token", client.ClientID, client.Name, domain.OpStatusSuccess, "")
 	return nil
@@ -346,15 +353,7 @@ func (s *service) IntrospectToken(ctx context.Context, req domain.TokenIntrospec
 		return &domain.TokenIntrospectResult{Active: false}, nil
 	}
 
-	// 3. 检查令牌是否已被主动吊销 (RFC 7009)
-	revoked, err := s.cache.IsTokenRevoked(ctx, req.Token)
-	if err == nil && revoked {
-		return &domain.TokenIntrospectResult{Active: false}, nil
-	}
-
-	// 4. 使用公钥验签与过期校验
-	var tokenClaims domain.IDTokenClaims
-	_, err = s.km.VerifyJWT(req.Token, &tokenClaims)
+	tokenClaims, err := s.VerifyAccessToken(ctx, req.Token)
 	if err != nil {
 		// RFC 7662 规定：令牌签名失效或已超时时，以 HTTP 200 返回 active: false
 		return &domain.TokenIntrospectResult{Active: false}, nil
@@ -402,13 +401,28 @@ func (s *service) IntrospectToken(ctx context.Context, req domain.TokenIntrospec
 // VerifyAccessToken 校验 OIDC Access Token（含吊销检查与公钥验签）并返回标准身份声明
 func (s *service) VerifyAccessToken(ctx context.Context, tokenString string) (domain.IDTokenClaims, error) {
 	revoked, err := s.cache.IsTokenRevoked(ctx, tokenString)
-	if err == nil && revoked {
+	if err != nil {
+		return domain.IDTokenClaims{}, fmt.Errorf("查询令牌吊销状态: %w", err)
+	}
+	if revoked {
 		return domain.IDTokenClaims{}, fmt.Errorf("token 已被撤销")
 	}
 
 	var tokenClaims domain.IDTokenClaims
 	if _, err = s.km.VerifyJWT(tokenString, &tokenClaims); err != nil {
 		return domain.IDTokenClaims{}, fmt.Errorf("令牌无效或已过期: %w", err)
+	}
+	uid, parseErr := strconv.ParseInt(tokenClaims.Subject, 10, 64)
+	if !tokenClaims.ClientCredentials && parseErr == nil && uid > 0 {
+		current, err := s.claimsResolver.Resolve(ctx, claims.IdentityRef{
+			UserID: uid, TenantID: tokenClaims.TenantID,
+		}, claims.WithoutRoles())
+		if err != nil {
+			return domain.IDTokenClaims{}, fmt.Errorf("校验令牌所属账号: %w", err)
+		}
+		if current.Version != tokenClaims.Version {
+			return domain.IDTokenClaims{}, errs.ErrSessionInactive
+		}
 	}
 	return tokenClaims, nil
 }
@@ -462,6 +476,7 @@ func (s *service) generateAndSaveAuthCode(ctx context.Context, req AuthorizeRequ
 
 	authCode := domain.AuthCode{
 		Code:                code,
+		Version:             req.Version,
 		ClientID:            req.ClientID,
 		UserID:              req.UserID,
 		Username:            req.Username,

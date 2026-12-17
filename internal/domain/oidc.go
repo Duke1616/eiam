@@ -10,6 +10,7 @@ import (
 
 // AuthCode 授权码领域实体 (承载一次授权交互状态)
 type AuthCode struct {
+	Version             int64     `json:"version"`
 	Code                string    `json:"code"`
 	ClientID            string    `json:"client_id"`
 	UserID              int64     `json:"user_id"`
@@ -45,6 +46,8 @@ func (a *AuthCode) IsExpired(ttl time.Duration) bool {
 
 // IDTokenClaims OIDC ID Token 结构定义
 type IDTokenClaims struct {
+	ClientCredentials bool  `json:"client_credentials,omitempty"`
+	Version           int64 `json:"version,omitempty"`
 	jwt.RegisteredClaims
 	PreferredUsername string   `json:"preferred_username,omitempty"`
 	Nickname          string   `json:"nickname,omitempty"`
@@ -119,6 +122,7 @@ type OidcUserInfo struct {
 
 // ConsentInfo 用户授权确认页上下文数据
 type ConsentInfo struct {
+	Version             int64    `json:"version"`
 	ConsentID           string   `json:"consent_id"`
 	ClientID            string   `json:"client_id"`
 	ClientName          string   `json:"client_name"`
@@ -138,6 +142,7 @@ type ConsentInfo struct {
 
 // RefreshTokenSession 刷新令牌存储会话实体
 type RefreshTokenSession struct {
+	Version      int64    `json:"version"`
 	RefreshToken string   `json:"refresh_token"`
 	ClientID     string   `json:"client_id"`
 	UserID       int64    `json:"user_id"`
@@ -235,4 +240,3 @@ func ResolveScopeDescriptions(scopes []string) []string {
 	}
 	return descriptions
 }
-

@@ -10,6 +10,7 @@ import (
 
 // Claims 统一身份声明模型 (规范化收敛 OIDC、CAS、SAML 协议的通用属性定义)
 type Claims struct {
+	Version  int64    `json:"-"`
 	Subject  string   `json:"sub"`
 	UserID   int64    `json:"user_id"`
 	Username string   `json:"username"`
@@ -26,6 +27,7 @@ type Claims struct {
 func FromUser(user domain.User, tenantID int64, roles []string) Claims {
 	return Claims{
 		Subject:  strconv.FormatInt(user.ID, 10),
+		Version:  user.Version,
 		UserID:   user.ID,
 		Username: user.Username,
 		Name:     lo.CoalesceOrEmpty(user.Profile.Nickname, user.Username),

@@ -24,5 +24,6 @@ type App struct {
 
 // Task 调度平台上的长任务 —— 各种补偿任务、消费者等
 type Task interface {
+	// Start 启动应用并传递启动阶段的错误。
 	Start(ctx context.Context)
 }

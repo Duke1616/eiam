@@ -71,6 +71,15 @@ func (m *memoryPersonalTokenRepo) Delete(_ context.Context, id, userID int64) er
 	return errors.New("not found")
 }
 
+func (m *memoryPersonalTokenRepo) DeleteByUser(_ context.Context, userID int64) error {
+	for k, pt := range m.byHash {
+		if pt.UserID == userID {
+			delete(m.byHash, k)
+		}
+	}
+	return nil
+}
+
 func TestPersonalTokenService_Lifecycle(t *testing.T) {
 	ctrl := gomock.NewController(t)
 	defer ctrl.Finish()
@@ -122,8 +131,7 @@ func TestPersonalTokenService_Lifecycle(t *testing.T) {
 		{
 			name: "合法个人 Token 校验通过并实时填充最新 Username",
 			before: func() {
-				userRepo.EXPECT().FindById(gomock.Any(), int64(42)).Return(domain.User{
-					ID:       42,
+				userRepo.EXPECT().FindCredentialState(gomock.Any(), int64(42)).Return(domain.CredentialState{
 					Username: "zhangsan",
 					Status:   domain.StatusActive,
 				}, nil)
@@ -135,14 +143,13 @@ func TestPersonalTokenService_Lifecycle(t *testing.T) {
 		{
 			name: "所属用户已被禁用时 Token 拒绝",
 			before: func() {
-				userRepo.EXPECT().FindById(gomock.Any(), int64(99)).Return(domain.User{
-					ID:       99,
+				userRepo.EXPECT().FindCredentialState(gomock.Any(), int64(99)).Return(domain.CredentialState{
 					Username: "banned",
 					Status:   domain.StatusDisable,
 				}, nil)
 			},
 			rawToken: userDisabledPt.RawToken,
-			wantErr:  errs.ErrUserLocked,
+			wantErr:  errs.ErrUserDisabled,
 		},
 		{
 			name:     "非 eiam_pat 前缀拒绝",

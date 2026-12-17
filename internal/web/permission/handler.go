@@ -6,12 +6,14 @@ import (
 	"strings"
 
 	"github.com/Duke1616/eiam/internal/domain"
+	"github.com/Duke1616/eiam/internal/errs"
 	"github.com/Duke1616/eiam/internal/pkg/middleware"
 	permissionsvc "github.com/Duke1616/eiam/internal/service/permission"
 	tokensvc "github.com/Duke1616/eiam/internal/service/token"
 	permcontract "github.com/Duke1616/eiam/pkg/contract/permission"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/Duke1616/eiam/pkg/pbac"
+	"github.com/Duke1616/eiam/pkg/sessionx"
 	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/ecodeclub/ginx"
 	"github.com/ecodeclub/ginx/session"
@@ -21,6 +23,7 @@ import (
 
 // IOidcTokenVerifier 校验由 EIAM 颁发的 OIDC AccessToken，用于跨域名/跨 IP 场景下的远程鉴权。
 type IOidcTokenVerifier interface {
+	// VerifyAccessToken 验签并确认 OIDC 访问令牌仍有效。
 	VerifyAccessToken(ctx context.Context, tokenString string) (domain.IDTokenClaims, error)
 }
 
@@ -223,7 +226,7 @@ func (h *Handler) ctxWithAuth(ctx *ginx.Context) (context.Context, session.Claim
 	if bearer := extractBearerToken(ctx.GetHeader("Authorization")); bearer != "" && h.oidcVerifier != nil {
 		if idClaims, oidcErr := h.oidcVerifier.VerifyAccessToken(reqCtx, bearer); oidcErr == nil {
 			uid, parseErr := strconv.ParseInt(idClaims.Subject, 10, 64)
-			if parseErr == nil && uid > 0 {
+			if !idClaims.ClientCredentials && parseErr == nil && uid > 0 {
 				username := lo.CoalesceOrEmpty(idClaims.PreferredUsername, idClaims.Nickname)
 				reqCtx = ctxutil.WithUserInfo(reqCtx, uid, idClaims.TenantID, username)
 				claims := session.Claims{
@@ -242,6 +245,10 @@ func (h *Handler) ctxWithAuth(ctx *ginx.Context) (context.Context, session.Claim
 	sess, err := session.Get(ctx)
 	if err != nil {
 		return nil, session.Claims{}, err
+	}
+
+	if !sessionx.IsAlive(reqCtx, sess) {
+		return nil, session.Claims{}, errs.ErrSessionInactive
 	}
 
 	claims := sess.Claims()

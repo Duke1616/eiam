@@ -33,7 +33,7 @@ type IRoleService interface {
 	GetByCode(ctx context.Context, code string) (domain.Role, error)
 	// ListAttachedRoles 分页获取主体关联的角色详情，支持关键词过滤
 	ListAttachedRoles(ctx context.Context, username string, offset, limit int64, keyword string) ([]domain.Role, int64, error)
-	// ListByIncludeCodes 查找包含当前角色代码的数据 (供鉴权中心调用)
+	// ListByIncludeCodes 查找包含当前角色代码的数据 (含基础信息与内联策略)
 	ListByIncludeCodes(ctx context.Context, codes []string) ([]domain.Role, error)
 	// Delete 删除角色
 	Delete(ctx context.Context, id int64) error
@@ -142,23 +142,7 @@ func (s *roleService) ListByIncludeCodes(ctx context.Context, codes []string) ([
 	if len(codes) == 0 {
 		return []domain.Role{}, nil
 	}
-
-	roles, err := s.repo.ListByIncludeCodes(ctx, codes)
-	if err != nil {
-		return nil, err
-	}
-
-	// 一次性批量补全所有角色的托管策略，避免 N+1
-	managedMap, err := s.policySvc.GetAttachedPoliciesByCodes(ctx, codes)
-	if err != nil {
-		return nil, err
-	}
-
-	for i := range roles {
-		roles[i].ManagedPolicies = managedMap[roles[i].Code]
-	}
-
-	return roles, nil
+	return s.repo.ListByIncludeCodes(ctx, codes)
 }
 
 func (s *roleService) ListAttachedRoles(ctx context.Context, username string, offset, limit int64, keyword string) ([]domain.Role, int64, error) {

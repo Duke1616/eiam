@@ -82,11 +82,13 @@ type MenuMeta struct {
 
 // PermissionProvider 逻辑权限提供者契约
 type PermissionProvider interface {
+	// ProvidePermissions 提供模块的权限声明供启动时注册与同步。
 	ProvidePermissions() []Permission
 }
 
 // MenuProvider 菜单资产提供者契约
 type MenuProvider interface {
+	// ProvideMenus 提供模块的菜单资产以同步导航权限。
 	ProvideMenus() []Menu
 }
 
@@ -99,7 +101,7 @@ type SyncRequest struct {
 	Menus       []Menu         `json:"menus"`
 }
 
-func (r SyncRequest) OwnerKey() string {
+func (r *SyncRequest) OwnerKey() string {
 	if r.Source == "" {
 		return r.Service
 	}
@@ -127,6 +129,7 @@ func (r *SyncRequest) normalize() {
 
 // Reporter 资产上报的传输契约 (端口抽象)
 type Reporter interface {
+	// Sync 向目标同步已声明的权限与菜单资产。
 	Sync(ctx context.Context, req SyncRequest) error
 }
 

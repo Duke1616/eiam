@@ -4,6 +4,7 @@ import (
 	"context"
 
 	"github.com/Duke1616/eiam/internal/domain"
+	"github.com/Duke1616/eiam/internal/errs"
 	"github.com/Duke1616/eiam/internal/repository"
 	"github.com/Duke1616/eiam/internal/service/permission"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
@@ -22,6 +23,7 @@ type IdentityRef struct {
 // 职责：在多租户隔离下，以已验证身份凭证摘要为输入，装配完整用户资料与租户生效角色
 // 默认全量解析（含角色），可通过 opts 控制行为
 type IClaimsResolver interface {
+	// Resolve 依据目标租户解析身份与角色，并校验账号状态。
 	Resolve(ctx context.Context, ref IdentityRef, opts ...ResolveOption) (Claims, error)
 }
 
@@ -73,6 +75,10 @@ func (r *claimsResolver) Resolve(ctx context.Context, ref IdentityRef, opts ...R
 	user, err := r.resolveUser(ctx, ref, o)
 	if err != nil {
 		return Claims{}, err
+	}
+
+	if user.IsDisabled() {
+		return Claims{}, errs.ErrUserDisabled
 	}
 
 	roles, err := r.resolveRoles(ctx, user.Username, o)

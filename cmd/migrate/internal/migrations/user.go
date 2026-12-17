@@ -9,8 +9,9 @@ import (
 	"time"
 
 	"github.com/Duke1616/ecmdb/pkg/cryptox"
-	"github.com/Duke1616/eiam/pkg/migration"
+	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/repository/dao"
+	"github.com/Duke1616/eiam/pkg/migration"
 	"github.com/Duke1616/eiam/pkg/sqlx"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -387,16 +388,30 @@ func initPersonalTenants(db *gorm.DB) error {
 		return nil
 	}
 
-	// 2. 批量查询已有个人空间的 code，构建去重集合
-	var existingCodes []string
-	if err := db.Model(&dao.Tenant{}).
-		Where("code LIKE ?", "%-personal").
-		Pluck("code", &existingCodes).Error; err != nil {
+	// 只将有成员关系的活跃空间视为已初始化，避免同名账号继承归档空间。
+	var spaces []dao.Tenant
+	if err := db.Select("id", "code").Where("status = ? AND (code LIKE ? OR code LIKE ?)",
+		domain.StatusActive, "%-personal", "personal:%").Find(&spaces).Error; err != nil {
 		return fmt.Errorf("查询已有个人空间失败: %w", err)
 	}
-	hasPersonal := make(map[string]struct{}, len(existingCodes))
-	for _, c := range existingCodes {
-		hasPersonal[c] = struct{}{}
+	codes := make(map[int64]string, len(spaces))
+	ids := make([]int64, 0, len(spaces))
+	for _, space := range spaces {
+		codes[space.ID] = space.Code
+		ids = append(ids, space.ID)
+	}
+	var memberships []dao.Membership
+	if len(ids) > 0 {
+		if err := db.Where("tenant_id IN ?", ids).Find(&memberships).Error; err != nil {
+			return fmt.Errorf("查询个人空间成员关系: %w", err)
+		}
+	}
+	hasPersonal := make(map[int64]map[string]bool)
+	for _, membership := range memberships {
+		if hasPersonal[membership.UserID] == nil {
+			hasPersonal[membership.UserID] = make(map[string]bool)
+		}
+		hasPersonal[membership.UserID][codes[membership.TenantID]] = true
 	}
 
 	// 3. 筛选需要创建个人空间的用户（admin 排除，其拥有系统管理空间无需个人空间）
@@ -407,11 +422,11 @@ func initPersonalTenants(db *gorm.DB) error {
 	}
 	var pendings []pending
 	for _, u := range users {
-		if u.Username == adminUsername {
+		if u.Username == adminUsername || (domain.User{Status: domain.Status(u.Status)}).IsDisabled() {
 			continue
 		}
-		code := u.Username + "-personal"
-		if _, ok := hasPersonal[code]; !ok {
+		code := domain.PersonalTenantCode(u.ID)
+		if !hasPersonal[u.ID][code] && !hasPersonal[u.ID][u.Username+"-personal"] {
 			pendings = append(pendings, pending{userID: u.ID, username: u.Username, code: code})
 		}
 	}

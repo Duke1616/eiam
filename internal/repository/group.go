@@ -10,6 +10,8 @@ import (
 )
 
 // IGroupRepository 用户组仓储接口
+//
+//go:generate mockgen -package=repomocks -destination=./mocks/group.mock.go github.com/Duke1616/eiam/internal/repository IGroupRepository
 type IGroupRepository interface {
 	// Create 创建用户组
 	Create(ctx context.Context, g domain.Group) (int64, error)
@@ -32,6 +34,8 @@ type IGroupRepository interface {
 	BindMembers(ctx context.Context, groupID int64, userIDs []int64) error
 	// UnbindMembers 批量将用户从用户组解绑
 	UnbindMembers(ctx context.Context, groupID int64, userIDs []int64) error
+	// RemoveUserFromAllGroups 跨租户移除该用户的全部组成员关系
+	RemoveUserFromAllGroups(ctx context.Context, userID int64) error
 	// ListMembers 分页查询该用户组下的成员列表，支持按关键字过滤
 	ListMembers(ctx context.Context, groupID int64, offset, limit int64, keyword string) ([]domain.User, int64, error)
 	// CountMembers 获取该用户组下的成员数量
@@ -129,6 +133,10 @@ func (repo *groupRepository) BindMembers(ctx context.Context, groupID int64, use
 
 func (repo *groupRepository) UnbindMembers(ctx context.Context, groupID int64, userIDs []int64) error {
 	return repo.dao.UnbindMembers(ctx, groupID, userIDs)
+}
+
+func (repo *groupRepository) RemoveUserFromAllGroups(ctx context.Context, userID int64) error {
+	return repo.dao.DeleteMembersByUser(ctx, userID)
 }
 
 func (repo *groupRepository) ListMembers(ctx context.Context, groupID int64, offset, limit int64, keyword string) ([]domain.User, int64, error) {

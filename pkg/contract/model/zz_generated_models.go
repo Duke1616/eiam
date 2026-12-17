@@ -68,6 +68,13 @@ var (
 		Group:   "角色管理",
 		Scope:   capability.ScopeTenant,
 	}
+	// Service 服务接入管理 (iam:service)
+	Service = capability.Model{
+		Service: "iam",
+		Name:    "service",
+		Group:   "服务接入管理",
+		Scope:   capability.ScopeTenant,
+	}
 	// Tenant 租户管理 (iam:tenant)
 	Tenant = capability.Model{
 		Service: "iam",

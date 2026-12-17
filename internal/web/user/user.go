@@ -1,15 +1,18 @@
 package user
 
 import (
+	"errors"
 	"fmt"
 
 	"github.com/Duke1616/eiam/internal/domain"
+	"github.com/Duke1616/eiam/internal/errs"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/ecodeclub/ginx"
 	"github.com/ecodeclub/ginx/session"
 	"github.com/gotomicro/ego/core/elog"
 	"github.com/samber/lo"
 	"golang.org/x/sync/errgroup"
+	"gorm.io/gorm"
 )
 
 func (h *Handler) Profile(ctx *ginx.Context, sess session.Session) (ginx.Result, error) {
@@ -146,26 +149,103 @@ func (h *Handler) Detail(ctx *ginx.Context) (ginx.Result, error) {
 	}, nil
 }
 
+func mapLifecycleError(err error, fallback ginx.Result) ginx.Result {
+	switch {
+	case errors.Is(err, errs.ErrUserNotDisabled):
+		return ErrUserNotDisabled
+	case errors.Is(err, errs.ErrUserSelfOperationForbidden):
+		return ErrUserSelfOperation
+	case errors.Is(err, errs.ErrUserStateChanged):
+		return ErrUserStateChanged
+	case errors.Is(err, errs.ErrUserLifecycleForbidden):
+		return ErrUserLifecycleForbidden
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return ErrUserNotFound
+	default:
+		return fallback
+	}
+}
+
 func (h *Handler) Delete(ctx *ginx.Context) (ginx.Result, error) {
 	id, err := ctx.Param("id").AsInt64()
 	if err != nil {
 		return ErrUserNotFound, err
 	}
 
-	err = h.userSvc.Delete(ctx.Request.Context(), id)
-	if err != nil {
-		return ErrUserDeleteFailed, err
+	if err = h.lifecycleSvc.Delete(ctx.Request.Context(), id); err != nil {
+		return mapLifecycleError(err, ErrUserDeleteFailed), err
 	}
 
 	return ginx.Result{Msg: "删除用户成功"}, nil
 }
 
 func (h *Handler) BatchDelete(ctx *ginx.Context, req BatchDeleteReq) (ginx.Result, error) {
-	if _, err := h.userSvc.BatchDelete(ctx.Request.Context(), req.IDs); err != nil {
+	results, err := h.lifecycleSvc.BatchDelete(ctx.Request.Context(), req.IDs)
+	if err != nil {
 		return ErrUserDeleteFailed, err
 	}
 
-	return ginx.Result{Msg: "批量删除用户成功"}, nil
+	data := make([]DeleteUserResult, 0, len(results))
+	var failures []error
+	for _, item := range results {
+		result := DeleteUserResult{ID: item.UserID, Success: item.Err == nil}
+		if item.Err != nil {
+			result.Message = mapLifecycleError(item.Err, ErrUserDeleteFailed).Msg
+			failures = append(failures, fmt.Errorf("用户 %d: %w", item.UserID, item.Err))
+		}
+		data = append(data, result)
+	}
+
+	if len(failures) > 0 {
+		result := ErrUserDeleteFailed
+		result.Msg = "部分或全部用户删除失败"
+		result.Data = data
+		return result, errors.Join(failures...)
+	}
+	return ginx.Result{Data: data, Msg: "批量删除用户成功"}, nil
+}
+
+// Disable 停用账号并按勾选联动外部身份源，外部失败逐条回传由管理员补救
+func (h *Handler) Disable(ctx *ginx.Context, req DisableUserReq) (ginx.Result, error) {
+	results, err := h.lifecycleSvc.Disable(ctx.Request.Context(), req.ID, req.Providers)
+	if err != nil {
+		return mapLifecycleError(err, ErrUserDisableFailed), err
+	}
+
+	for _, res := range results {
+		if !res.Success {
+			h.logger.Warn("外部身份源停用失败",
+				elog.String("provider", res.Provider),
+				elog.String("identity", res.Identity),
+				elog.String("reason", res.Message),
+			)
+		}
+	}
+
+	return ginx.Result{Data: results, Msg: "停用用户成功"}, nil
+}
+
+func (h *Handler) Enable(ctx *ginx.Context, req EnableUserReq) (ginx.Result, error) {
+	if err := h.lifecycleSvc.Enable(ctx.Request.Context(), req.ID); err != nil {
+		return mapLifecycleError(err, ErrUserEnableFailed), err
+	}
+
+	return ginx.Result{Msg: "启用用户成功"}, nil
+}
+
+// Linkage 停用前的联动预览：返回该用户已绑定的身份及其外部联动能力
+func (h *Handler) Linkage(ctx *ginx.Context) (ginx.Result, error) {
+	id, err := ctx.Query("id").AsInt64()
+	if err != nil {
+		return ErrInvalidInput, err
+	}
+
+	targets, err := h.lifecycleSvc.PreviewLinkage(ctx.Request.Context(), id)
+	if err != nil {
+		return mapLifecycleError(err, ErrInternalServer), err
+	}
+
+	return ginx.Result{Data: targets}, nil
 }
 
 func (h *Handler) ListAttachedRole(ctx *ginx.Context, req ListRoleUsersRequest) (ginx.Result, error) {

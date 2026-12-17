@@ -42,21 +42,6 @@ func (m *MockIUserRepository) EXPECT() *MockIUserRepositoryMockRecorder {
 	return m.recorder
 }
 
-// BatchDelete mocks base method.
-func (m *MockIUserRepository) BatchDelete(ctx context.Context, ids []int64) (int64, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "BatchDelete", ctx, ids)
-	ret0, _ := ret[0].(int64)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// BatchDelete indicates an expected call of BatchDelete.
-func (mr *MockIUserRepositoryMockRecorder) BatchDelete(ctx, ids any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "BatchDelete", reflect.TypeOf((*MockIUserRepository)(nil).BatchDelete), ctx, ids)
-}
-
 // BatchUpsert mocks base method.
 func (m *MockIUserRepository) BatchUpsert(ctx context.Context, users []domain.User) error {
 	m.ctrl.T.Helper()
@@ -98,6 +83,36 @@ func (m *MockIUserRepository) ClearFailedAttempts(ctx context.Context, username 
 func (mr *MockIUserRepositoryMockRecorder) ClearFailedAttempts(ctx, username any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ClearFailedAttempts", reflect.TypeOf((*MockIUserRepository)(nil).ClearFailedAttempts), ctx, username)
+}
+
+// CompareAndSetPassword mocks base method.
+func (m *MockIUserRepository) CompareAndSetPassword(ctx context.Context, id, version int64, oldHash, newHash string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CompareAndSetPassword", ctx, id, version, oldHash, newHash)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CompareAndSetPassword indicates an expected call of CompareAndSetPassword.
+func (mr *MockIUserRepositoryMockRecorder) CompareAndSetPassword(ctx, id, version, oldHash, newHash any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CompareAndSetPassword", reflect.TypeOf((*MockIUserRepository)(nil).CompareAndSetPassword), ctx, id, version, oldHash, newHash)
+}
+
+// CompareAndSetStatus mocks base method.
+func (m *MockIUserRepository) CompareAndSetStatus(ctx context.Context, id, version int64, from, to domain.Status) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "CompareAndSetStatus", ctx, id, version, from, to)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// CompareAndSetStatus indicates an expected call of CompareAndSetStatus.
+func (mr *MockIUserRepositoryMockRecorder) CompareAndSetStatus(ctx, id, version, from, to any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CompareAndSetStatus", reflect.TypeOf((*MockIUserRepository)(nil).CompareAndSetStatus), ctx, id, version, from, to)
 }
 
 // Count mocks base method.
@@ -143,20 +158,6 @@ func (m *MockIUserRepository) Create(ctx context.Context, u domain.User) (int64,
 func (mr *MockIUserRepositoryMockRecorder) Create(ctx, u any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Create", reflect.TypeOf((*MockIUserRepository)(nil).Create), ctx, u)
-}
-
-// Delete mocks base method.
-func (m *MockIUserRepository) Delete(ctx context.Context, id int64) error {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Delete", ctx, id)
-	ret0, _ := ret[0].(error)
-	return ret0
-}
-
-// Delete indicates an expected call of Delete.
-func (mr *MockIUserRepositoryMockRecorder) Delete(ctx, id any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Delete", reflect.TypeOf((*MockIUserRepository)(nil).Delete), ctx, id)
 }
 
 // DeleteIdentity mocks base method.
@@ -292,6 +293,21 @@ func (mr *MockIUserRepositoryMockRecorder) FindByUsernames(ctx, usernames any) *
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindByUsernames", reflect.TypeOf((*MockIUserRepository)(nil).FindByUsernames), ctx, usernames)
 }
 
+// FindCredentialState mocks base method.
+func (m *MockIUserRepository) FindCredentialState(ctx context.Context, id int64) (domain.CredentialState, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "FindCredentialState", ctx, id)
+	ret0, _ := ret[0].(domain.CredentialState)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// FindCredentialState indicates an expected call of FindCredentialState.
+func (mr *MockIUserRepositoryMockRecorder) FindCredentialState(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "FindCredentialState", reflect.TypeOf((*MockIUserRepository)(nil).FindCredentialState), ctx, id)
+}
+
 // FindIdentitiesByUserID mocks base method.
 func (m *MockIUserRepository) FindIdentitiesByUserID(ctx context.Context, userID int64, provider string) ([]domain.UserIdentity, error) {
 	m.ctrl.T.Helper()
@@ -369,10 +385,10 @@ func (mr *MockIUserRepositoryMockRecorder) GetBindState(ctx, token any) *gomock.
 }
 
 // GetMfaToken mocks base method.
-func (m *MockIUserRepository) GetMfaToken(ctx context.Context, token string) (int64, error) {
+func (m *MockIUserRepository) GetMfaToken(ctx context.Context, token string) (domain.MfaChallenge, error) {
 	m.ctrl.T.Helper()
 	ret := m.ctrl.Call(m, "GetMfaToken", ctx, token)
-	ret0, _ := ret[0].(int64)
+	ret0, _ := ret[0].(domain.MfaChallenge)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
@@ -458,6 +474,20 @@ func (mr *MockIUserRepositoryMockRecorder) List(ctx, offset, limit, keyword any)
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "List", reflect.TypeOf((*MockIUserRepository)(nil).List), ctx, offset, limit, keyword)
 }
 
+// Purge mocks base method.
+func (m *MockIUserRepository) Purge(ctx context.Context, id int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "Purge", ctx, id)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// Purge indicates an expected call of Purge.
+func (mr *MockIUserRepositoryMockRecorder) Purge(ctx, id any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Purge", reflect.TypeOf((*MockIUserRepository)(nil).Purge), ctx, id)
+}
+
 // SaveIdentity mocks base method.
 func (m *MockIUserRepository) SaveIdentity(ctx context.Context, ui domain.UserIdentity) error {
 	m.ctrl.T.Helper()
@@ -502,17 +532,17 @@ func (mr *MockIUserRepositoryMockRecorder) SetBindState(ctx, token, ident any) *
 }
 
 // SetMfaToken mocks base method.
-func (m *MockIUserRepository) SetMfaToken(ctx context.Context, token string, userID int64) error {
+func (m *MockIUserRepository) SetMfaToken(ctx context.Context, token string, challenge domain.MfaChallenge) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SetMfaToken", ctx, token, userID)
+	ret := m.ctrl.Call(m, "SetMfaToken", ctx, token, challenge)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // SetMfaToken indicates an expected call of SetMfaToken.
-func (mr *MockIUserRepositoryMockRecorder) SetMfaToken(ctx, token, userID any) *gomock.Call {
+func (mr *MockIUserRepositoryMockRecorder) SetMfaToken(ctx, token, challenge any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetMfaToken", reflect.TypeOf((*MockIUserRepository)(nil).SetMfaToken), ctx, token, userID)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetMfaToken", reflect.TypeOf((*MockIUserRepository)(nil).SetMfaToken), ctx, token, challenge)
 }
 
 // SetPasskeyState mocks base method.
@@ -584,4 +614,32 @@ func (m *MockIUserRepository) UpdateMfa(ctx context.Context, id int64, mfaType, 
 func (mr *MockIUserRepositoryMockRecorder) UpdateMfa(ctx, id, mfaType, mfaSecret any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "UpdateMfa", reflect.TypeOf((*MockIUserRepository)(nil).UpdateMfa), ctx, id, mfaType, mfaSecret)
+}
+
+// WithActiveUsers mocks base method.
+func (m *MockIUserRepository) WithActiveUsers(ctx context.Context, usernames []string, fn func(context.Context) error) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WithActiveUsers", ctx, usernames, fn)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// WithActiveUsers indicates an expected call of WithActiveUsers.
+func (mr *MockIUserRepositoryMockRecorder) WithActiveUsers(ctx, usernames, fn any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WithActiveUsers", reflect.TypeOf((*MockIUserRepository)(nil).WithActiveUsers), ctx, usernames, fn)
+}
+
+// WithDeletingUser mocks base method.
+func (m *MockIUserRepository) WithDeletingUser(ctx context.Context, id int64, cleanup func(context.Context) error) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WithDeletingUser", ctx, id, cleanup)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// WithDeletingUser indicates an expected call of WithDeletingUser.
+func (mr *MockIUserRepositoryMockRecorder) WithDeletingUser(ctx, id, cleanup any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WithDeletingUser", reflect.TypeOf((*MockIUserRepository)(nil).WithDeletingUser), ctx, id, cleanup)
 }

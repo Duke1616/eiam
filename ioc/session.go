@@ -15,9 +15,14 @@
 package ioc
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"strings"
 	"time"
 
+	"github.com/Duke1616/eiam/internal/repository"
+	"github.com/Duke1616/eiam/pkg/sessionx"
 	"github.com/ecodeclub/ginx/session"
 	"github.com/ecodeclub/ginx/session/cookie"
 	"github.com/ecodeclub/ginx/session/header"
@@ -26,6 +31,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/samber/lo"
 	"github.com/spf13/viper"
+	"gorm.io/gorm"
 )
 
 type TokenCarrierSource string
@@ -84,7 +90,7 @@ func newCookieTokenCarrier(cfg sessionCookieConfig) *cookie.TokenCarrier {
 	}
 }
 
-func InitSession(cmd redis.Cmdable) session.Provider {
+func InitSession(cmd redis.Cmdable, users repository.IUserRepository) session.Provider {
 	var cfg sessionConfig
 	if err := viper.UnmarshalKey("session", &cfg); err != nil {
 		panic(err)
@@ -92,6 +98,22 @@ func InitSession(cmd redis.Cmdable) session.Provider {
 	if cfg.SessionEncryptedKey == "" {
 		panic("session_encrypted_key is required")
 	}
+
+	// 会话索引用于单次登出，持久化凭据版本用于账号级吊销。
+	sessionx.SetDefaultTracker(sessionx.NewRedisTracker(cmd, sessionExpiration))
+	sessionx.SetVersionLookup(func(ctx context.Context, uid int64) (int64, error) {
+		state, err := users.FindCredentialState(ctx, uid)
+		if err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return 0, sessionx.ErrAccountUnavailable
+			}
+			return 0, fmt.Errorf("查询会话所属账号: %w", err)
+		}
+		if state.IsDisabled() {
+			return 0, sessionx.ErrAccountUnavailable
+		}
+		return state.Version, nil
+	})
 
 	provider := ginRedis.NewSessionProvider(cmd, cfg.SessionEncryptedKey, sessionExpiration)
 	headerCarrier := header.NewTokenCarrier()

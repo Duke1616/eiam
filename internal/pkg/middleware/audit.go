@@ -42,8 +42,11 @@ func DefaultAuditConfig() AuditConfig {
 
 // IAuditMatcher 审计规则匹配器契约 (面向接口编程，解耦业务 Handler 与中间件)
 type IAuditMatcher interface {
+	// ShouldAuditMethod 判断请求方法是否需要进入审计。
 	ShouldAuditMethod(method string) bool
+	// IsIgnoredPath 判断路径是否命中审计排除规则。
 	IsIgnoredPath(path string) bool
+	// IsIgnoredAction 判断业务动作是否命中审计排除规则。
 	IsIgnoredAction(action string) bool
 }
 
@@ -110,6 +113,7 @@ func (m *auditMatcher) IsIgnoredAction(action string) bool {
 
 // IAuditRecorder 操作审计写入器契约
 type IAuditRecorder interface {
+	// Record 提交已归集的审计记录。
 	Record(log domain.OperationLog)
 }
 

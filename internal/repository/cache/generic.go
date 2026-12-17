@@ -17,7 +17,9 @@ import (
 
 // ISerializer 泛型序列化与反序列化抽象契约
 type ISerializer[T any] interface {
+	// Marshal 将值编码为底层存储可保存的格式。
 	Marshal(val T) ([]byte, error)
+	// Unmarshal 按存储编码恢复目标对象。
 	Unmarshal(data []byte, val *T) error
 }
 

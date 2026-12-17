@@ -98,8 +98,11 @@ func (s *oidcService) getOrCreateProvider(ctx context.Context, issuer string) (*
 }
 
 type AuthStrategy interface {
+	// AuthCodeURL 携带本次授权状态构造身份源跳转地址。
 	AuthCodeURL(state string, nonce string) string
+	// Exchange 使用回调授权码向上游身份源换取令牌。
 	Exchange(ctx context.Context, code string) (*oauth2.Token, error)
+	// ResolveClaims 从上游凭据解析身份声明，供本地账号关联。
 	ResolveClaims(ctx context.Context, token *oauth2.Token, nonce string) (map[string]interface{}, error)
 }
 

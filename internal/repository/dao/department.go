@@ -4,6 +4,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/Duke1616/eiam/pkg/gormx"
 	"github.com/Duke1616/eiam/pkg/sqlx"
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
@@ -52,6 +53,8 @@ type IDepartmentDAO interface {
 	BindUsers(ctx context.Context, bindings []UserDepartment) error
 	// UnbindUsers 批量解绑部门成员关系
 	UnbindUsers(ctx context.Context, deptID int64, userIDs []int64) error
+	// DeleteMembersByUser 跨租户清除该用户的全部部门成员关系
+	DeleteMembersByUser(ctx context.Context, userID int64) error
 	// ListMembers 分页查询部门成员列表，支持按关键字过滤
 	ListMembers(ctx context.Context, deptID int64, offset, limit int64, keyword string) ([]User, int64, error)
 	// CountMembers 获取部门成员数量
@@ -140,6 +143,12 @@ func (dao *departmentDAO) UnbindUsers(ctx context.Context, deptID int64, userIDs
 		return nil
 	}
 	return dao.db.WithContext(ctx).Where("department_id = ? AND user_id IN ?", deptID, userIDs).Delete(&UserDepartment{}).Error
+}
+
+// DeleteMembersByUser 删除账号时使用，必须显式提权跨租户清理，否则其他租户的残留关系会让同名账号继承旧成员身份
+func (dao *departmentDAO) DeleteMembersByUser(ctx context.Context, userID int64) error {
+	ctx = gormx.IgnoreTenantContext(ctx)
+	return transactionDB(ctx, dao.db).Where("user_id = ?", userID).Delete(&UserDepartment{}).Error
 }
 
 func (dao *departmentDAO) ListMembers(ctx context.Context, deptID int64, offset, limit int64, keyword string) ([]User, int64, error) {

@@ -27,6 +27,7 @@ import (
 	tokensvc "github.com/Duke1616/eiam/internal/service/token"
 	usersvc "github.com/Duke1616/eiam/internal/service/user"
 	"github.com/Duke1616/eiam/internal/service/user/ldap"
+	"github.com/Duke1616/eiam/internal/service/user/linkage"
 	"github.com/Duke1616/eiam/internal/service/user/passkey"
 	audithdl "github.com/Duke1616/eiam/internal/web/audit"
 	depthdl "github.com/Duke1616/eiam/internal/web/department"
@@ -48,6 +49,12 @@ import (
 // InitLdapUserCache 构造 LDAP 用户检索专用缓存适配器
 func InitLdapUserCache(conn *redisearch.Client) cache.RedisearchLdapUserCache {
 	return cache.NewRedisearchLdapUserCache(conn)
+}
+
+// InitLinkageRegistry 装配外部身份源联动适配器。
+// 外部身份源尚未开放写权限前不注册任何适配器，预览统一按不可联动回传。
+func InitLinkageRegistry() *linkage.Registry {
+	return linkage.NewRegistry()
 }
 
 // InitPermissionHandler 构造权限管理 Handler 并注入 OIDC AccessToken 校验器
@@ -98,6 +105,8 @@ var (
 		repository.NewPersonalTokenRepository,
 		usersvc.NewAuthCoordinator,
 		usersvc.NewUserService,
+		usersvc.NewLifecycleService,
+		InitLinkageRegistry,
 		tokensvc.NewPersonalTokenService,
 		passkey.NewPasskeyService,
 		ldap.NewLdapService,

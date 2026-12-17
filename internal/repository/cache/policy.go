@@ -3,8 +3,8 @@ package cache
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Duke1616/eiam/internal/domain"
@@ -32,18 +32,24 @@ type IPolicyCache interface {
 
 	// GetAttachedCodes 获取主体挂载的策略代码列表；hit 为 true 表示命中 (支持空切片防穿透)
 	GetAttachedCodes(ctx context.Context, tid int64, subType, subCode string) ([]string, bool, error)
+	// BatchGetAttachedCodes 批量获取多个主体挂载的策略代码列表；返回命中字典(key 为 subject.URN())与未命中主体切片
+	BatchGetAttachedCodes(ctx context.Context, tid int64, subjects []domain.Subject) (map[string][]string, []domain.Subject, error)
 	// SetAttachedCodes 缓存主体挂载的策略代码列表
 	SetAttachedCodes(ctx context.Context, tid int64, subType, subCode string, codes []string) error
 	// DeleteAttached 驱逐特定主体的策略挂载列表缓存
 	DeleteAttached(ctx context.Context, tid int64, subType, subCode string) error
 	// DeleteAttachedBySubjects 批量驱逐多个主体的策略挂载列表缓存
 	DeleteAttachedBySubjects(ctx context.Context, tid int64, subjects []domain.Subject) error
+	// DeleteAttachedForAllTenants 跨租户驱逐指定主体的策略挂载列表缓存 (账号删除等跨租户清理场景)
+	DeleteAttachedForAllTenants(ctx context.Context, subType, subCode string) error
 }
 
 type policyCache struct {
 	client redis.Cmdable
 	entity *EntityCache[domain.Policy]
 }
+
+const attachedCodesPrefix = "eiam:policy:attached_codes:"
 
 // NewPolicyCache 创建策略仓储缓存实例
 func NewPolicyCache(client redis.Cmdable) IPolicyCache {
@@ -59,7 +65,7 @@ func NewPolicyCache(client redis.Cmdable) IPolicyCache {
 }
 
 func (c *policyCache) attachedCodesKey(tid int64, subType, subCode string) string {
-	return fmt.Sprintf("eiam:policy:attached_codes:%d:%s:%s", tid, subType, subCode)
+	return fmt.Sprintf("%s%d:%s:%s", attachedCodesPrefix, tid, subType, subCode)
 }
 
 func (c *policyCache) GetPolicyByCode(ctx context.Context, tid int64, code string) (domain.Policy, bool, error) {
@@ -87,22 +93,50 @@ func (c *policyCache) SetPolicies(ctx context.Context, tid int64, policies []dom
 }
 
 func (c *policyCache) GetAttachedCodes(ctx context.Context, tid int64, subType, subCode string) ([]string, bool, error) {
-	key := c.attachedCodesKey(tid, subType, subCode)
-	val, err := c.client.Get(ctx, key).Bytes()
+	sub := domain.Subject{Type: subType, ID: subCode}
+	hitMap, _, err := c.BatchGetAttachedCodes(ctx, tid, []domain.Subject{sub})
 	if err != nil {
-		if errors.Is(err, redis.Nil) {
-			return nil, false, nil
-		}
 		return nil, false, err
 	}
+	codes, hit := hitMap[sub.URN()]
+	return codes, hit, nil
+}
 
-	var codes []string
-	if err = json.Unmarshal(val, &codes); err != nil {
-		return nil, false, fmt.Errorf("反序列化主体挂载代码缓存失败: %w", err)
+func (c *policyCache) BatchGetAttachedCodes(ctx context.Context, tid int64, subjects []domain.Subject) (map[string][]string, []domain.Subject, error) {
+	hitMap := make(map[string][]string, len(subjects))
+	if len(subjects) == 0 {
+		return hitMap, nil, nil
 	}
 
-	// 命中缓存 (包含空切片 []，实现防御性防缓存穿透)
-	return codes, true, nil
+	keys := make([]string, len(subjects))
+	for i, sub := range subjects {
+		keys[i] = c.attachedCodesKey(tid, sub.Type, sub.ID)
+	}
+
+	vals, err := c.client.MGet(ctx, keys...).Result()
+	if err != nil {
+		return nil, subjects, err
+	}
+
+	var missing []domain.Subject
+	for i, sub := range subjects {
+		if i >= len(vals) || vals[i] == nil {
+			missing = append(missing, sub)
+			continue
+		}
+		raw, ok := vals[i].(string)
+		if !ok {
+			missing = append(missing, sub)
+			continue
+		}
+		var codes []string
+		if err = json.Unmarshal([]byte(raw), &codes); err != nil {
+			missing = append(missing, sub)
+			continue
+		}
+		hitMap[sub.URN()] = codes
+	}
+	return hitMap, missing, nil
 }
 
 func (c *policyCache) SetAttachedCodes(ctx context.Context, tid int64, subType, subCode string, codes []string) error {
@@ -131,6 +165,36 @@ func (c *policyCache) DeleteAttachedBySubjects(ctx context.Context, tid int64, s
 		}
 		return c.attachedCodesKey(tid, sub.Type, sub.ID), true
 	}))
+	if len(keys) == 0 {
+		return nil
+	}
+	return c.client.Del(ctx, keys...).Err()
+}
+
+// DeleteAttachedForAllTenants 按主体后缀匹配驱逐，主体编码可能含通配字符，不能交给 Redis 模式匹配
+func (c *policyCache) DeleteAttachedForAllTenants(ctx context.Context, subType, subCode string) error {
+	suffix := fmt.Sprintf(":%s:%s", subType, subCode)
+
+	var (
+		cursor uint64
+		keys   []string
+	)
+	for {
+		batch, next, err := c.client.Scan(ctx, cursor, attachedCodesPrefix+"*", 500).Result()
+		if err != nil {
+			return fmt.Errorf("扫描主体挂载缓存失败: %w", err)
+		}
+		for _, key := range batch {
+			if strings.HasSuffix(key, suffix) {
+				keys = append(keys, key)
+			}
+		}
+		if next == 0 {
+			break
+		}
+		cursor = next
+	}
+
 	if len(keys) == 0 {
 		return nil
 	}

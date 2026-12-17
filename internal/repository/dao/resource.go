@@ -63,6 +63,7 @@ const (
 
 // IResourceDAO 定义了物理资源 (Menu/API) 的底层持久化接口。
 // 所有查询方法默认仅返回 status = Active 的有效资产，已标记为 orphan 的数据对业务层不可见。
+//
 //go:generate mockgen -package=daomocks -destination=./mocks/resource.mock.go github.com/Duke1616/eiam/internal/repository/dao IResourceDAO
 type IResourceDAO interface {
 	// InsertMenu 插入一条菜单记录，返回自增 ID
@@ -112,11 +113,7 @@ type ResourceDAO struct {
 }
 
 func (d *ResourceDAO) getDB(ctx context.Context) *gorm.DB {
-	tx, ok := ctx.Value(txKey{}).(*gorm.DB)
-	if ok {
-		return tx.WithContext(ctx)
-	}
-	return d.db.WithContext(ctx)
+	return transactionDB(ctx, d.db)
 }
 
 func NewResourceDAO(db *gorm.DB) IResourceDAO {
@@ -294,8 +291,5 @@ func (d *ResourceDAO) MarkAPIsAsOrphan(ctx context.Context, service, source stri
 }
 
 func (d *ResourceDAO) Transaction(ctx context.Context, fn func(ctx context.Context) error) error {
-	return d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		newCtx := context.WithValue(ctx, txKey{}, tx)
-		return fn(newCtx)
-	})
+	return doTx(ctx, d.db, fn)
 }

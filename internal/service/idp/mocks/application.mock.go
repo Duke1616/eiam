@@ -41,6 +41,45 @@ func (m *MockIService) EXPECT() *MockIServiceMockRecorder {
 	return m.recorder
 }
 
+// AllowsLogoutRedirect mocks base method.
+func (m *MockIService) AllowsLogoutRedirect(ctx context.Context, protocol domain.Protocol, clientID, target string) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "AllowsLogoutRedirect", ctx, protocol, clientID, target)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// AllowsLogoutRedirect indicates an expected call of AllowsLogoutRedirect.
+func (mr *MockIServiceMockRecorder) AllowsLogoutRedirect(ctx, protocol, clientID, target any) *MockIServiceAllowsLogoutRedirectCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "AllowsLogoutRedirect", reflect.TypeOf((*MockIService)(nil).AllowsLogoutRedirect), ctx, protocol, clientID, target)
+	return &MockIServiceAllowsLogoutRedirectCall{Call: call}
+}
+
+// MockIServiceAllowsLogoutRedirectCall wrap *gomock.Call
+type MockIServiceAllowsLogoutRedirectCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockIServiceAllowsLogoutRedirectCall) Return(arg0 bool, arg1 error) *MockIServiceAllowsLogoutRedirectCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockIServiceAllowsLogoutRedirectCall) Do(f func(context.Context, domain.Protocol, string, string) (bool, error)) *MockIServiceAllowsLogoutRedirectCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockIServiceAllowsLogoutRedirectCall) DoAndReturn(f func(context.Context, domain.Protocol, string, string) (bool, error)) *MockIServiceAllowsLogoutRedirectCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // Create mocks base method.
 func (m *MockIService) Create(ctx context.Context, app domain.Application) (domain.Application, error) {
 	m.ctrl.T.Helper()

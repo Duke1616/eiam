@@ -25,10 +25,15 @@ type CreatePersonalTokenReq struct {
 
 // IPersonalTokenService 租户内个人 API Token 服务接口
 type IPersonalTokenService interface {
+	// Create 签发用户令牌，仅在创建时返回明文。
 	Create(ctx context.Context, req CreatePersonalTokenReq) (domain.PersonalToken, error)
+	// ListMine 仅列出调用者在当前租户管理的令牌。
 	ListMine(ctx context.Context, userID int64) ([]domain.PersonalToken, error)
+	// UpdateStatus 按当前租户和令牌所有者限定状态更新范围。
 	UpdateStatus(ctx context.Context, id, userID int64, status domain.Status) error
+	// Delete 按当前租户和令牌所有者删除单个令牌。
 	Delete(ctx context.Context, id, userID int64) error
+	// Verify 验证令牌状态、有效期和账号状态，并返回鉴权所需的归属。
 	Verify(ctx context.Context, rawToken string) (domain.PersonalToken, error)
 }
 
@@ -113,16 +118,16 @@ func (s *personalTokenService) Verify(ctx context.Context, rawToken string) (dom
 		return domain.PersonalToken{}, errs.ErrPersonalTokenExpired
 	}
 
-	// 实时查询用户以获取最新 Username 并确保账号未遭禁用
+	// 通过凭据状态快照校验账号启用状态并获取 Username（优先命中缓存）
 	userCtx := ctxutil.WithUserAndTenant(ctx, pt.UserID, pt.TenantID)
-	u, err := s.userRepo.FindById(userCtx, pt.UserID)
+	state, err := s.userRepo.FindCredentialState(userCtx, pt.UserID)
 	if err != nil {
 		return domain.PersonalToken{}, errs.ErrInvalidUser
 	}
-	if u.IsDisabled() {
-		return domain.PersonalToken{}, errs.ErrUserLocked
+	if state.IsDisabled() {
+		return domain.PersonalToken{}, errs.ErrUserDisabled
 	}
-	pt.Username = u.Username
+	pt.Username = state.Username
 	return pt, nil
 }
 

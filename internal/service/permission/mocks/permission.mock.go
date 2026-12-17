@@ -1054,6 +1054,44 @@ func (c *MockIPermissionServiceRemoveRolesFromUserCall) DoAndReturn(f func(conte
 	return c
 }
 
+// RevokeUserAuthorizations mocks base method.
+func (m *MockIPermissionService) RevokeUserAuthorizations(ctx context.Context, username string) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "RevokeUserAuthorizations", ctx, username)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// RevokeUserAuthorizations indicates an expected call of RevokeUserAuthorizations.
+func (mr *MockIPermissionServiceMockRecorder) RevokeUserAuthorizations(ctx, username any) *MockIPermissionServiceRevokeUserAuthorizationsCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "RevokeUserAuthorizations", reflect.TypeOf((*MockIPermissionService)(nil).RevokeUserAuthorizations), ctx, username)
+	return &MockIPermissionServiceRevokeUserAuthorizationsCall{Call: call}
+}
+
+// MockIPermissionServiceRevokeUserAuthorizationsCall wrap *gomock.Call
+type MockIPermissionServiceRevokeUserAuthorizationsCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockIPermissionServiceRevokeUserAuthorizationsCall) Return(arg0 error) *MockIPermissionServiceRevokeUserAuthorizationsCall {
+	c.Call = c.Call.Return(arg0)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockIPermissionServiceRevokeUserAuthorizationsCall) Do(f func(context.Context, string) error) *MockIPermissionServiceRevokeUserAuthorizationsCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockIPermissionServiceRevokeUserAuthorizationsCall) DoAndReturn(f func(context.Context, string) error) *MockIPermissionServiceRevokeUserAuthorizationsCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // SearchSubjects mocks base method.
 func (m *MockIPermissionService) SearchSubjects(ctx context.Context, keyword, subType string, offset, limit int64) ([]domain.Subject, int64, error) {
 	m.ctrl.T.Helper()

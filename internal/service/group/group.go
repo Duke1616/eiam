@@ -83,34 +83,40 @@ func (s *groupService) AssignMembers(ctx context.Context, groupCode string, user
 		return false, err
 	}
 
-	// 2. 批量查找用户 ID
-	users, err := s.userRepo.FindUsersByUsernames(ctx, usernames)
-	if err != nil {
-		return false, err
-	}
+	var added bool
+	err = s.userRepo.WithActiveUsers(ctx, usernames, func(ctx context.Context) error {
+		// 2. 批量查找用户 ID
+		users, err := s.userRepo.FindUsersByUsernames(ctx, usernames)
+		if err != nil {
+			return err
+		}
 
-	userIDs := make([]int64, 0, len(users))
-	for _, u := range users {
-		userIDs = append(userIDs, u.ID)
-	}
+		userIDs := make([]int64, 0, len(users))
+		for _, u := range users {
+			userIDs = append(userIDs, u.ID)
+		}
 
-	// 3. 写入 GORM 关系表
-	if err = s.repo.BindMembers(ctx, group.ID, userIDs); err != nil {
-		return false, err
-	}
+		// 3. 写入 GORM 关系表
+		if err = s.repo.BindMembers(ctx, group.ID, userIDs); err != nil {
+			return err
+		}
 
-	// 4. 批量向 Casbin 添加分组策略
-	tid := ctxutil.GetTenantID(ctx).Int64()
-	policies := make([][]string, 0, len(usernames))
-	for _, username := range usernames {
-		policies = append(policies, []string{
-			domain.UserSubject(username),
-			domain.GroupSubject(groupCode),
-			strconv.FormatInt(tid, 10),
-		})
-	}
+		// 4. 批量向 Casbin 添加分组策略
+		tid := ctxutil.GetTenantID(ctx).Int64()
+		policies := make([][]string, 0, len(usernames))
+		for _, username := range usernames {
+			policies = append(policies, []string{
+				domain.UserSubject(username),
+				domain.GroupSubject(groupCode),
+				strconv.FormatInt(tid, 10),
+			})
+		}
 
-	return s.enforcer.AddGroupingPolicies(policies)
+		var errAdd error
+		added, errAdd = s.enforcer.AddGroupingPolicies(policies)
+		return errAdd
+	})
+	return added, err
 }
 
 func (s *groupService) RemoveMembers(ctx context.Context, groupCode string, usernames []string) (bool, error) {

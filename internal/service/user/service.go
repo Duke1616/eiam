@@ -2,6 +2,7 @@ package user
 
 import (
 	"context"
+	"fmt"
 	"unicode"
 
 	"github.com/Duke1616/ecmdb/pkg/cryptox"
@@ -17,7 +18,11 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
+// IUserService 用户主体服务：账号资料、密码与外部身份绑定的读写
+//
+//go:generate mockgen -source=./service.go -package=usermocks -destination=./mocks/user.mock.go -typed IUserService
 type IUserService interface {
+	// Signup 按当前注册规则创建本地账号，并在持久化前处理密码。
 	Signup(ctx context.Context, u domain.User) (int64, error)
 
 	// GetById 根据 ID 获取用户信息
@@ -50,10 +55,6 @@ type IUserService interface {
 	Update(ctx context.Context, u domain.User) (int64, error)
 	// UpdatePassword 修改用户本地密码
 	UpdatePassword(ctx context.Context, uid int64, oldPassword, newPassword string) error
-	// Delete 删除用户
-	Delete(ctx context.Context, id int64) error
-	// BatchDelete 批量删除用户
-	BatchDelete(ctx context.Context, ids []int64) (int64, error)
 
 	// CheckUsersExist 批量检查用户名是否存在
 	CheckUsersExist(ctx context.Context, usernames []string) (map[string]bool, error)
@@ -72,7 +73,9 @@ type IUserService interface {
 	// ConsumeBindToken 消费令牌并执行绑定
 	ConsumeBindToken(ctx context.Context, uid int64, token string) error
 
+	// SetPasskeyState 保存 WebAuthn 挑战上下文，供后续响应校验。
 	SetPasskeyState(ctx context.Context, token string, data webauthn.SessionData) error
+	// GetPasskeyState 读取 WebAuthn 挑战上下文，供服务端校验响应。
 	GetPasskeyState(ctx context.Context, token string) (webauthn.SessionData, error)
 
 	// GenerateTOTPSetup 生成 TOTP 密钥和二维码
@@ -184,6 +187,10 @@ func (s *userService) UpdatePassword(ctx context.Context, uid int64, oldPassword
 		return err
 	}
 
+	if u.IsDisabled() {
+		return errs.ErrUserDisabled
+	}
+
 	// 校验旧密码
 	if err = bcrypt.CompareHashAndPassword([]byte(u.Password), []byte(oldPassword)); err != nil {
 		return errs.ErrInvalidUser
@@ -200,9 +207,14 @@ func (s *userService) UpdatePassword(ctx context.Context, uid int64, oldPassword
 		return err
 	}
 
-	u.Password = string(hash)
-	_, err = s.repo.Update(ctx, u)
-	return err
+	changed, err := s.repo.CompareAndSetPassword(ctx, uid, u.Version, u.Password, string(hash))
+	if err != nil {
+		return fmt.Errorf("更新账号密码: %w", err)
+	}
+	if !changed {
+		return errs.ErrUserStateChanged
+	}
+	return nil
 }
 
 func (s *userService) GetById(ctx context.Context, id int64) (domain.User, error) {
@@ -254,14 +266,6 @@ func (s *userService) CountSearch(ctx context.Context, keyword string) (int64, e
 
 func (s *userService) Update(ctx context.Context, u domain.User) (int64, error) {
 	return s.repo.Update(ctx, u)
-}
-
-func (s *userService) Delete(ctx context.Context, id int64) error {
-	return s.repo.Delete(ctx, id)
-}
-
-func (s *userService) BatchDelete(ctx context.Context, ids []int64) (int64, error) {
-	return s.repo.BatchDelete(ctx, ids)
 }
 
 func (s *userService) CheckUsersExist(ctx context.Context, usernames []string) (map[string]bool, error) {

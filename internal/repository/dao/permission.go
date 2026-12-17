@@ -60,6 +60,7 @@ func (CasbinRule) TableName() string {
 }
 
 // IPermissionDAO 定义了逻辑权限能力项与物理资产绑定的底层持久化接口。
+//
 //go:generate mockgen -package=daomocks -destination=./mocks/permission.mock.go github.com/Duke1616/eiam/internal/repository/dao IPermissionDAO
 type IPermissionDAO interface {
 	// Insert 录入单个逻辑权限定义，返回自增 ID
@@ -114,11 +115,7 @@ type PermissionDAO struct {
 }
 
 func (d *PermissionDAO) getDB(ctx context.Context) *gorm.DB {
-	tx, ok := ctx.Value(txKey{}).(*gorm.DB)
-	if ok {
-		return tx.WithContext(ctx)
-	}
-	return d.db.WithContext(ctx)
+	return transactionDB(ctx, d.db)
 }
 
 func NewPermissionDAO(db *gorm.DB) IPermissionDAO {
@@ -343,8 +340,5 @@ func (d *PermissionDAO) DeleteBindingsByPermCodes(ctx context.Context, codes []s
 }
 
 func (d *PermissionDAO) Transaction(ctx context.Context, fn func(ctx context.Context) error) error {
-	return d.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		newCtx := context.WithValue(ctx, txKey{}, tx)
-		return fn(newCtx)
-	})
+	return doTx(ctx, d.db, fn)
 }

@@ -49,6 +49,8 @@ type IPermissionService interface {
 	RemoveRoleFromUser(ctx context.Context, username string, roleCode string) (bool, error)
 	// RemoveRolesFromUser 批量移除用户与角色的绑定
 	RemoveRolesFromUser(ctx context.Context, usernames []string, roleCodes []string) (bool, error)
+	// RevokeUserAuthorizations 跨租户撤销该用户的全部授权关系 (角色/用户组关系与策略挂载)
+	RevokeUserAuthorizations(ctx context.Context, username string) error
 	// GetRolesForUser 获取用户的有效角色 (包含隐式继承树中所有的角色)
 	GetRolesForUser(ctx context.Context, username string) ([]string, error)
 	// AssignUsersToRole 批量将用户分配给角色

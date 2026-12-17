@@ -21,13 +21,23 @@ var (
 	// 多租户隔离相关错误
 	ErrMissingTenantContext = errors.New("多租户安全拦截：未显式声明 IgnoreTenant 且缺失有效租户上下文")
 
-	ErrUserExist          = errors.New("用户名已存在")
-	ErrInvalidUser        = errors.New("账号或密码错误")
-	ErrProviderNotFound   = errors.New("未找到指定的身份源适配器")
-	ErrTenantAccessDenied = errors.New("无权访问该租户空间")
+	ErrUserExist                  = errors.New("用户名已存在")
+	ErrInvalidUser                = errors.New("账号或密码错误")
+	ErrProviderNotFound           = errors.New("未找到指定的身份源适配器")
+	ErrReservedPersonalTenantCode = errors.New("个人空间编码由系统管理")
+	ErrTenantAccessDenied         = errors.New("无权访问该租户空间")
+
+	// ErrUserDisabled 账号已被管理员停用
+	ErrUserDisabled = errors.New("账号已被停用，请联系企业管理员")
+	// ErrUserNotDisabled 删除前置条件不满足：仅允许删除已停用的账号
+	ErrUserNotDisabled = errors.New("仅已停用的账号允许删除，请先停用该账号")
 
 	ErrImmutableInheritance    = errors.New("系统级继承关系严禁移除")
 	ErrPasswordWeak            = errors.New("密码强度不符合策略要求")
+	ErrSessionInactive         = errors.New("会话已失效")
+	ErrUserStateChanged           = errors.New("账号状态已变化，请刷新后重试")
+	ErrUserLifecycleForbidden     = errors.New("账号生命周期操作仅允许在系统空间执行")
+	ErrUserSelfOperationForbidden = errors.New("禁止停用或删除当前登录账号")
 	ErrUserLocked              = errors.New("账号由于多次输入错误已被锁定，请稍后再试")
 	ErrUserNotLinked           = errors.New("外部账号未绑定，请先登录并关联账号")
 	ErrExternalBindingRequired = errors.New("该身份源要求绑定现有账号")
@@ -50,7 +60,7 @@ var (
 	// 角色管理相关错误
 	ErrDeleteSystemRole = errors.New("系统预置角色禁止删除")
 	ErrRoleInUse        = errors.New("角色正在使用中，请先解除所有关联（用户或子角色）后再重试删除")
-	
+
 	// 个人空间相关错误
 	ErrPersonalTenantAdminUnassignForbidden = errors.New("个人空间无法解绑拥有者的 admin 角色")
 
@@ -78,8 +88,8 @@ var (
 	ErrCasTicketInvalid        = errors.New("票据无效或已过期")
 	ErrCasUserNotFound         = errors.New("凭据关联用户不存在或状态异常")
 	ErrCasServiceNotRegistered = errors.New("目标服务未在当前租户或系统级接入应用白名单中注册")
-	ErrSamlInvalidRequest       = errors.New("SAML 请求格式非法或无法解析")
-	ErrSamlIssuerNotRegistered  = errors.New("SAML 目标应用未在当前租户或系统级白名单中注册")
-	ErrSamlInvalidACSURL        = errors.New("SAML ACS 回调地址不在应用配置的合法白名单中")
-	ErrSamlSigningFailed        = errors.New("SAML 断言签名生成失败")
+	ErrSamlInvalidRequest      = errors.New("SAML 请求格式非法或无法解析")
+	ErrSamlIssuerNotRegistered = errors.New("SAML 目标应用未在当前租户或系统级白名单中注册")
+	ErrSamlInvalidACSURL       = errors.New("SAML ACS 回调地址不在应用配置的合法白名单中")
+	ErrSamlSigningFailed       = errors.New("SAML 断言签名生成失败")
 )

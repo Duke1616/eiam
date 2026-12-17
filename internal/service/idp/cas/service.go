@@ -31,7 +31,7 @@ var (
 //go:generate mockgen -source=./service.go -package=casmocks -destination=./mocks/service.mock.go -typed ICasService
 type ICasService interface {
 	// GenerateTicket 为已登录用户针对指定 service 生成 ST-xxxx 凭据并暂存
-	GenerateTicket(ctx context.Context, userID, tenantID int64, username, service string) (string, error)
+	GenerateTicket(ctx context.Context, userID, tenantID, version int64, username, service string) (string, error)
 	// ValidateTicket 校验 Service Ticket 并原子核销，成功后返回用户实体和属性信息
 	ValidateTicket(ctx context.Context, ticket, service string) (*domain.CasValidationResult, error)
 	// ValidatePlainText CAS 1.0 协议验证，返回 (isValid, username)
@@ -71,7 +71,7 @@ func NewCasService(
 }
 
 // GenerateTicket 为已登录用户针对指定 service 生成 ST-xxxx 凭据并暂存
-func (s *casService) GenerateTicket(ctx context.Context, userID, tenantID int64, username, service string) (string, error) {
+func (s *casService) GenerateTicket(ctx context.Context, userID, tenantID, version int64, username, service string) (string, error) {
 	if tenantID > 0 && ctxutil.GetTenantID(ctx) <= 0 {
 		ctx = ctxutil.WithTenantID(ctx, tenantID)
 	}
@@ -91,7 +91,7 @@ func (s *casService) GenerateTicket(ctx context.Context, userID, tenantID int64,
 	}
 
 	// 3. 签发票据并持久化暂存
-	return s.issueTicket(ctx, userID, effectiveTenantID, username, service)
+	return s.issueTicket(ctx, userID, effectiveTenantID, version, username, service)
 }
 
 // validateServiceAndTenantAccess 校验目标服务是否在应用白名单中，并防范跨租户非法越权访问
@@ -134,7 +134,7 @@ func (s *casService) validateServiceAndTenantAccess(ctx context.Context, userID,
 }
 
 // issueTicket 生成密码学安全的随机票据并存入 TicketStore
-func (s *casService) issueTicket(ctx context.Context, userID, tenantID int64, username, service string) (string, error) {
+func (s *casService) issueTicket(ctx context.Context, userID, tenantID, version int64, username, service string) (string, error) {
 	randBytes := make([]byte, 24)
 	if _, err := rand.Read(randBytes); err != nil {
 		return "", fmt.Errorf("生成随机票据熵源失败: %w", err)
@@ -143,6 +143,7 @@ func (s *casService) issueTicket(ctx context.Context, userID, tenantID int64, us
 	ticket := fmt.Sprintf("ST-%s", hex.EncodeToString(randBytes))
 	data := domain.CasTicketData{
 		Ticket:    ticket,
+		Version:   version,
 		UserID:    userID,
 		TenantID:  tenantID,
 		Username:  username,
@@ -189,6 +190,9 @@ func (s *casService) ValidateTicket(ctx context.Context, ticket, service string)
 	})
 	if err != nil {
 		return nil, fmt.Errorf("解析 CAS 身份声明失败: %w", err)
+	}
+	if userClaims.Version != data.Version {
+		return nil, ErrTicketInvalid
 	}
 	if userClaims.UserID == 0 {
 		return nil, ErrUserNotFound

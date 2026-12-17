@@ -55,7 +55,7 @@ func InitPermissionSuiteDeps() (*PermissionSuiteDeps, error) {
 	iResourceService := resource.NewResourceService(iResourceRepository, iServiceRepository, iPermissionRepository)
 	iSubjectRegistry := ProvideTestSubjectRegistry()
 	iAuthorizer := ioc.InitOPA()
-	iPermissionService := permission.NewPermissionService(syncedEnforcer, iPolicyService, iRoleService, iSubjectRegistry, iResourceService, iPermissionRepository, iAuthorizer, iBoundaryChecker, iTenantRepository)
+	iPermissionService := permission.NewPermissionService(syncedEnforcer, iPolicyService, iRoleService, iSubjectRegistry, iResourceService, iPermissionRepository, iAuthorizer, iBoundaryChecker, iTenantRepository, iUserRepository)
 	permissionSuiteDeps := &PermissionSuiteDeps{
 		DB:           db,
 		Redis:        cmdable,

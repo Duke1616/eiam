@@ -3,13 +3,13 @@ package idp
 import (
 	"errors"
 	"fmt"
+	"github.com/Duke1616/eiam/internal/domain"
 	"net/http"
 	"net/url"
 	"strings"
 
 	"github.com/Duke1616/eiam/internal/errs"
-	"github.com/ecodeclub/ginx"
-	"github.com/ecodeclub/ginx/session"
+	"github.com/Duke1616/eiam/pkg/sessionx"
 	"github.com/gin-gonic/gin"
 	"github.com/gotomicro/ego/core/elog"
 	"github.com/samber/lo"
@@ -50,7 +50,7 @@ func (h *Handler) CasLogin(c *gin.Context) {
 	}
 
 	// 3. 用户已登录，签发 Service Ticket (ST-xxxx)
-	ticket, err := h.casSvc.GenerateTicket(c.Request.Context(), userSess.UserID, userSess.TenantID, userSess.Username, service)
+	ticket, err := h.casSvc.GenerateTicket(c.Request.Context(), userSess.UserID, userSess.TenantID, sessionx.Version(userSess.Claims), userSess.Username, service)
 	if err != nil {
 		if errors.Is(err, errs.ErrCasServiceNotRegistered) {
 			c.String(http.StatusForbidden, "目标服务未在接入应用白名单中注册，拒绝跳转")
@@ -152,13 +152,18 @@ func (h *Handler) CasLogout(c *gin.Context) {
 		service = c.Query("url")
 	}
 
-	// 销毁当前 Session
-	sess, err := session.Get(&ginx.Context{Context: c})
-	if err == nil && sess != nil {
-		_ = sess.Destroy(&ginx.Context{Context: c})
+	// 销毁当前 Session 并同步吊销活跃索引，避免客户端留存 token 继续换票
+	if err := sessionx.DestroyGin(c); err != nil {
+		c.JSON(http.StatusServiceUnavailable, gin.H{"message": "注销登录态失败，请重试"})
+		return
 	}
 
 	if service != "" {
+		allowed, err := h.appSvc.AllowsLogoutRedirect(c.Request.Context(), domain.ProtocolCAS, c.Query("client_id"), service)
+		if err != nil || !allowed {
+			c.JSON(http.StatusBadRequest, gin.H{"message": "退出回跳地址未登记"})
+			return
+		}
 		c.Redirect(http.StatusFound, service)
 		return
 	}

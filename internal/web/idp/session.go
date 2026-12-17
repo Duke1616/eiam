@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/url"
 
+	"github.com/Duke1616/eiam/pkg/sessionx"
 	"github.com/ecodeclub/ginx"
 	"github.com/ecodeclub/ginx/session"
 	"github.com/gin-gonic/gin"
@@ -29,8 +30,12 @@ func (s *UserSession) IsAuthenticated() bool {
 // getUserSession 安全解析当前请求的 Session 会话并提取用户上下文
 func (h *Handler) getUserSession(c *gin.Context) *UserSession {
 	sess, err := session.Get(&ginx.Context{Context: c})
+	// SSO 授票端点位于公开路由，必须自行校验会话是否已被登出或停用吊销
+	if err != nil || !sessionx.IsAlive(c.Request.Context(), sess) {
+		sess = nil
+	}
 	claims := session.Claims{}
-	if err == nil && sess != nil {
+	if sess != nil {
 		claims = sess.Claims()
 	}
 

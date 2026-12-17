@@ -12,9 +12,12 @@ import (
 	"github.com/Duke1616/eiam/internal/errs"
 	permissionmocks "github.com/Duke1616/eiam/internal/service/permission/mocks"
 	tokensvc "github.com/Duke1616/eiam/internal/service/token"
+	testmocks "github.com/Duke1616/eiam/internal/test/mocks"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/Duke1616/eiam/pkg/pbac"
+	"github.com/Duke1616/eiam/pkg/sessionx"
 	"github.com/ecodeclub/ginx"
+	"github.com/ecodeclub/ginx/session"
 	"github.com/gin-gonic/gin"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/stretchr/testify/assert"
@@ -208,4 +211,43 @@ func TestHandler_CheckLoginAndPolicyWithOidcToken(t *testing.T) {
 		require.True(t, ok)
 		assert.True(t, resp.Allowed)
 	})
+}
+
+type revokedSessionTracker struct {
+	sessionx.Tracker
+}
+
+func (revokedSessionTracker) Alive(context.Context, int64, string) (bool, error) {
+	return false, nil
+}
+
+func TestPublicPermissionRoutesRejectRevokedSession(t *testing.T) {
+	previousTracker := sessionx.DefaultTracker()
+	previousProvider := session.DefaultProvider()
+	t.Cleanup(func() {
+		sessionx.SetDefaultTracker(previousTracker)
+		session.SetDefaultProvider(previousProvider)
+	})
+	provider := testmocks.NewMockProvider(gomock.NewController(t))
+	sess := session.NewMemorySession(session.Claims{Uid: 7, SSID: "revoked"})
+	provider.EXPECT().Get(gomock.Any()).Return(sess, nil).Times(2)
+	session.SetDefaultProvider(provider)
+	sessionx.SetDefaultTracker(revokedSessionTracker{})
+
+	router := gin.New()
+	(&Handler{}).PublicRoutes(router)
+	for _, tc := range []struct{ path, body string }{
+		{"/api/permission/check_login", ""},
+		{"/api/permission/check_policy", `{"service":"iam","method":"GET","path":"/api/user"}`},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodPost, tc.path, bytes.NewBufferString(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			resp := httptest.NewRecorder()
+			router.ServeHTTP(resp, req)
+			var result ginx.Result
+			require.NoError(t, json.Unmarshal(resp.Body.Bytes(), &result))
+			assert.Equal(t, ErrUnauthenticated.Code, result.Code)
+		})
+	}
 }
