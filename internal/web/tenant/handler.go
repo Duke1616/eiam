@@ -13,10 +13,8 @@ import (
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/Duke1616/eiam/pkg/sessionx"
 	"github.com/Duke1616/eiam/pkg/web/capability"
-	"github.com/Duke1616/eiam/pkg/web/middleware"
 	"github.com/ecodeclub/ginx"
 	"github.com/ecodeclub/ginx/session"
-	"github.com/gin-gonic/gin"
 	"github.com/gotomicro/ego/core/elog"
 	"github.com/samber/lo"
 )
@@ -38,19 +36,14 @@ func NewHandler(svc tenant.ITenantService, permSvc permsvc.IPermissionService) *
 	}
 }
 
-func (h *Handler) PublicRoutes(server *gin.Engine) {}
-
-func (h *Handler) IdentityRoutes(server *capability.RouteRegistry) {
+func (h *Handler) IdentityRoutes(server *capability.RouteGroup) {
 	g := server.Group("/api/tenant")
 
-	// 基础身份能力：查询我隶属的租户列表 (免权限同步，自动注入会话)
 	g.GET("/list/mine", ginx.S(h.ListMyTenants),
 		h.Define("查询我的租户列表", "view_mine").
 			Scope(capability.ScopeTenant).NoSync().Route(),
 	)
-
-	// 核心会话能力：租户工作空间上下文动态切换 (使用 ginx.BS 自动绑定请求体与会话)
-	// 租户切换仅为会话视角路由，不产生业务数据变更，声明 NoAudit 且不记认证审计，保持审计流水纯净
+	// 租户切换仅为会话视角路由，不产生业务数据变更，声明 NoAudit 且不记认证审计
 	g.POST("/switch", ginx.BS[SwitchTenantReq](h.SwitchTenant),
 		h.Define("切换租户空间", "switch").
 			Scope(capability.ScopeTenant).NoSync().NoAudit().
@@ -58,56 +51,35 @@ func (h *Handler) IdentityRoutes(server *capability.RouteRegistry) {
 	)
 }
 
-func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
+func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
 	g := server.Group("/api/tenant")
 
 	// 1. 租户生命周期管理 (系统级治理)
-	g.POST("/create", ginx.BS[CreateTenantReq](h.CreateTenant),
-		h.Define("创建租户空间", "add").Route(),
-	)
-	g.POST("/list", ginx.B[ListTenantReq](h.ListTenants),
-		h.Define("全量租户列表", "view").Route(),
-	)
-	g.POST("/list/by-ids", ginx.B[ListTenantsByIDsReq](h.ListTenantsByIDs),
-		h.Define("批量查询租户", "view_by_ids").Route(),
-	)
-	g.POST("/update", ginx.B[UpdateTenantReq](h.UpdateTenant),
-		h.Define("修改租户信息", "edit").
-			Needs(permission.Tenant.Get).Route(),
-	)
-	g.DELETE("/delete/:id", ginx.W(h.DeleteTenant),
-		h.Define("删除租户空间", "delete").Route(),
-	)
-	g.POST("/batch_delete", ginx.B[BatchDeleteTenantReq](h.BatchDeleteTenants),
-		h.Define("批量删除租户", "batch_delete").Route(),
-	)
-	g.GET("/detail/:id", ginx.W(h.Detail),
-		h.Define("查看租户详情", "get").Route(),
-	)
+	g.POST("/create", "add", "创建租户空间", ginx.BS[CreateTenantReq](h.CreateTenant))
+	g.POST("/list", "view", "全量租户列表", ginx.B[ListTenantReq](h.ListTenants))
+	g.POST("/list/by-ids", "view_by_ids", "批量查询租户", ginx.B[ListTenantsByIDsReq](h.ListTenantsByIDs))
+	g.POST("/update", "edit", "修改租户信息", ginx.B[UpdateTenantReq](h.UpdateTenant)).
+		Needs(permission.Tenant.Get)
+	g.DELETE("/delete/:id", "delete", "删除租户空间", ginx.W(h.DeleteTenant))
+	g.POST("/batch_delete", "batch_delete", "批量删除租户", ginx.B[BatchDeleteTenantReq](h.BatchDeleteTenants))
+	g.GET("/detail/:id", "get", "查看租户详情", ginx.W(h.Detail))
 
-	// 2. 租户成员与关联治理 (使用 BTO / BSTO 原语自动注入跨租户覆写支持)
-	g.POST("/members", middleware.BTO[ListMembersReq](h.ListMembers),
-		h.Define("查看租户成员", "view_members").
-			Scope(capability.ScopeTenant).Route(),
-	)
-	g.POST("/assign", middleware.BTO[AssignUserReq](h.AssignUser),
-		h.Define("分配租户成员", "assign").
-			Needs(permission.User.View).Route(),
-	)
-	g.POST("/unassign", middleware.BSTO[RemoveMemberReq](h.RemoveMember),
-		h.Define("移除租户成员", "unassign").Route(),
-	)
-	g.POST("/batch_assign", middleware.BTO[BatchAssignTenantsReq](h.BatchAssignTenants),
-		h.Define("批量分配租户成员", "batch_assign").
-			Needs(permission.User.View).Route(),
-	)
-	g.POST("/batch_unassign", middleware.BSTO[BatchUnassignTenantsReq](h.BatchUnassignTenants),
-		h.Define("批量移除租户成员", "batch_unassign").Route(),
-	)
-	g.POST("/list/attached/user", middleware.BSTO[ListUserTenantsReq](h.GetTenantsByUserId),
-		h.For(model.User).Define("查询用户所属租户", "view_user_tenants").
-			Scope(capability.ScopeTenant).Route(),
-	)
+	// 2. 租户成员与关联治理 (通过 .TenantOverride() 启用超管跨租户覆写支持)
+	g.POST("/members", "view_members", "查看租户成员", ginx.B[ListMembersReq](h.ListMembers)).
+		Scope(capability.ScopeTenant).TenantOverride()
+	g.POST("/assign", "assign", "分配租户成员", ginx.B[AssignUserReq](h.AssignUser)).
+		Needs(permission.User.View).TenantOverride()
+	g.POST("/unassign", "unassign", "移除租户成员", ginx.BS[RemoveMemberReq](h.RemoveMember)).
+		TenantOverride()
+	g.POST("/batch_assign", "batch_assign", "批量分配租户成员", ginx.B[BatchAssignTenantsReq](h.BatchAssignTenants)).
+		Needs(permission.User.View).TenantOverride()
+	g.POST("/batch_unassign", "batch_unassign", "批量移除租户成员", ginx.BS[BatchUnassignTenantsReq](h.BatchUnassignTenants)).
+		TenantOverride()
+
+	// 3. 跨业务领域：查询用户所属租户
+	g.For(model.User).POST("/list/attached/user", "view_user_tenants", "查询用户所属租户",
+		ginx.BS[ListUserTenantsReq](h.GetTenantsByUserId)).
+		Scope(capability.ScopeTenant).TenantOverride()
 }
 
 // SwitchTenant 实现租户工作空间动态切换 (使用 ginx.BS 显式绑定请求体与会话，优雅闭环安全审计)

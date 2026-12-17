@@ -2,12 +2,10 @@ package capability
 
 import (
 	"fmt"
-	"reflect"
 	"slices"
 	"strings"
 
 	"github.com/Duke1616/eiam/pkg/pbac"
-	"github.com/gin-gonic/gin"
 	"github.com/samber/lo"
 )
 
@@ -122,18 +120,6 @@ func validateAccessScope(profile pbac.FilterProfile, presets []pbac.AccessScopeP
 	return cleaned
 }
 
-// Bind 将路由直接挂载至当前能力（API 名称默认沿用当前能力的名称）
-// 这是多 API 聚合到一个能力包时最常用的极简写法
-func (c *Capability) Bind(h gin.HandlerFunc) gin.HandlerFunc {
-	return c.BindNamed(c.perm.Name, h)
-}
-
-// BindNamed 将路由挂载至当前能力，并赋予该物理 API 独立的名称
-// 例如同一能力包下，一个接口命名为 "用户列表"，另一个命名为 "用户详情"
-func (c *Capability) BindNamed(apiName string, h gin.HandlerFunc) gin.HandlerFunc {
-	return c.Route(WithName(apiName)).Handle(h)
-}
-
 // Route 开启细粒度路由绑定修饰（如允许跨租户访问或自定义 API 级属性）
 func (c *Capability) Route(opts ...RouteOption) *RouteBinding {
 	rb := &RouteBinding{
@@ -169,12 +155,19 @@ type RouteBinding struct {
 	cap              *Capability
 	apiName          string
 	allowCrossTenant bool
+	tenantOverride   bool
 	noAudit          bool
 	filterProfile    pbac.FilterProfile
 }
 
 func (rb *RouteBinding) AllowCrossTenant() *RouteBinding {
 	rb.allowCrossTenant = true
+	return rb
+}
+
+// TenantOverride 标记该路由允许系统管理员通过请求头覆写当前执行租户上下文。
+func (rb *RouteBinding) TenantOverride() *RouteBinding {
+	rb.tenantOverride = true
 	return rb
 }
 
@@ -188,12 +181,6 @@ func (rb *RouteBinding) Name(name string) *RouteBinding {
 	return rb
 }
 
-// Handle 装饰 Gin Handler，完成物理接口与权限元数据的最终绑定
-func (rb *RouteBinding) Handle(h gin.HandlerFunc) gin.HandlerFunc {
-	DefaultRuntime().Register(reflect.ValueOf(h).Pointer(), rb.resourceInfo())
-	return h
-}
-
 func (rb *RouteBinding) resourceInfo() ResourceInfo {
 	rb.cap.reg.store.mu.RLock()
 	defer rb.cap.reg.store.mu.RUnlock()
@@ -205,6 +192,7 @@ func (rb *RouteBinding) resourceInfo() ResourceInfo {
 		Group:            rb.cap.perm.Group,
 		NoAudit:          rb.noAudit || rb.cap.perm.NoAudit,
 		AllowCrossTenant: rb.allowCrossTenant,
+		TenantOverride:   rb.tenantOverride,
 		FilterProfile:    rb.filterProfile,
 	}
 }

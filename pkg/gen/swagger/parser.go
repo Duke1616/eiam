@@ -82,7 +82,7 @@ func (p *Parser) parseFile(file *ast.File) []Endpoint {
 		for _, stmt := range fn.Body.List {
 			switch s := stmt.(type) {
 			case *ast.AssignStmt:
-				if ident, prefix, ok := parseGroupAssignment(s); ok {
+				if ident, prefix, ok := parseGroupAssignment(s, groupVars); ok {
 					groupVars[ident] = prefix
 				}
 			case *ast.ExprStmt:
@@ -96,7 +96,7 @@ func (p *Parser) parseFile(file *ast.File) []Endpoint {
 	return endpoints
 }
 
-func parseGroupAssignment(assign *ast.AssignStmt) (string, string, bool) {
+func parseGroupAssignment(assign *ast.AssignStmt, groupVars map[string]string) (string, string, bool) {
 	if len(assign.Lhs) != 1 || len(assign.Rhs) != 1 {
 		return "", "", false
 	}
@@ -109,37 +109,96 @@ func parseGroupAssignment(assign *ast.AssignStmt) (string, string, bool) {
 		return "", "", false
 	}
 	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok || (sel.Sel.Name != "Group" && sel.Sel.Name != "ProtectedGroup") || len(call.Args) == 0 {
+	if !ok {
 		return "", "", false
 	}
 
-	prefix := extractString(call.Args[0])
-	return ident.Name, prefix, prefix != ""
+	switch sel.Sel.Name {
+	case "Group", "ProtectedGroup":
+		if len(call.Args) == 0 {
+			return "", "", false
+		}
+		prefix := extractString(call.Args[0])
+		if parent, ok := sel.X.(*ast.Ident); ok {
+			if parentPrefix := groupVars[parent.Name]; parentPrefix != "" {
+				prefix = cleanPath(parentPrefix + prefix)
+			}
+		}
+		return ident.Name, prefix, prefix != ""
+	case "Sub", "Module", "For":
+		if parent, ok := sel.X.(*ast.Ident); ok {
+			if parentPrefix := groupVars[parent.Name]; parentPrefix != "" {
+				return ident.Name, parentPrefix, true
+			}
+		}
+	}
+	return "", "", false
 }
 
 func parseRouteStatement(stmt *ast.ExprStmt, groupVars map[string]string, defaultTag string) (Endpoint, bool) {
-	call, ok := stmt.X.(*ast.CallExpr)
+	curr, ok := stmt.X.(*ast.CallExpr)
 	if !ok {
 		return Endpoint{}, false
 	}
-	sel, ok := call.Fun.(*ast.SelectorExpr)
-	if !ok {
+
+	// 沿链式后缀 (.Needs/.Scope/.Name 等) 向下定位实际的 HTTP 方法调用
+	var apiNameOverride string
+	var call *ast.CallExpr
+	var sel *ast.SelectorExpr
+	for curr != nil {
+		s, isSel := curr.Fun.(*ast.SelectorExpr)
+		if !isSel {
+			break
+		}
+		method := strings.ToUpper(s.Sel.Name)
+		if slices.Contains(validHTTPMethods, method) {
+			call = curr
+			sel = s
+			break
+		}
+		if s.Sel.Name == "Name" && len(curr.Args) == 1 && apiNameOverride == "" {
+			apiNameOverride = extractString(curr.Args[0])
+		}
+		next, ok := s.X.(*ast.CallExpr)
+		if !ok {
+			break
+		}
+		curr = next
+	}
+
+	if call == nil || sel == nil || len(call.Args) < 2 {
 		return Endpoint{}, false
 	}
 
 	method := strings.ToUpper(sel.Sel.Name)
-	if !slices.Contains(validHTTPMethods, method) || len(call.Args) < 2 {
-		return Endpoint{}, false
-	}
-
-	receiverIdent, ok := sel.X.(*ast.Ident)
-	if !ok {
+	receiverName := resolveReceiverIdent(sel.X)
+	if receiverName == "" {
 		return Endpoint{}, false
 	}
 
 	subPath := extractString(call.Args[0])
-	basePath := groupVars[receiverIdent.Name]
+	basePath := groupVars[receiverName]
 	fullPath := cleanPath(basePath + subPath)
+
+	// ProtectedGroup 新写法: g.POST(path, code, name, handler)
+	if len(call.Args) == 4 {
+		code := extractString(call.Args[1])
+		summary := extractString(call.Args[2])
+		if apiNameOverride != "" {
+			summary = apiNameOverride
+		}
+		ep := Endpoint{
+			Method:  method,
+			Path:    fullPath,
+			Tag:     defaultTag,
+			Summary: summary,
+			ReqType: extractReqType(call.Args[3]),
+		}
+		if code != "" {
+			ep.Description = fmt.Sprintf("权限标识: %s", code)
+		}
+		return ep, ep.Path != ""
+	}
 
 	if len(call.Args) == 3 {
 		if binding, ok := call.Args[2].(*ast.CallExpr); ok {
@@ -152,6 +211,24 @@ func parseRouteStatement(stmt *ast.ExprStmt, groupVars map[string]string, defaul
 	}
 	ep := parseEndpointChain(call.Args[1], method, fullPath, defaultTag)
 	return ep, ep.Path != ""
+}
+
+func resolveReceiverIdent(expr ast.Expr) string {
+	for expr != nil {
+		switch v := expr.(type) {
+		case *ast.Ident:
+			return v.Name
+		case *ast.CallExpr:
+			sel, ok := v.Fun.(*ast.SelectorExpr)
+			if !ok {
+				return ""
+			}
+			expr = sel.X
+		default:
+			return ""
+		}
+	}
+	return ""
 }
 
 func parseEndpointChain(expr ast.Expr, method, path, defaultTag string) Endpoint {

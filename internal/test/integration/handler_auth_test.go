@@ -89,14 +89,18 @@ func (s *HandlerAuthTestSuite) SetupSuite() {
 		}
 		ctx.Set("_session", session.NewMemorySession(claims))
 	})
-	server.Use(middleware.CheckPermission(s.permSvc))
-
 	// 注册测试接口
 	registry := capability.NewRegistry("iam", "user", "用户管理")
-	server.POST("/api/user/add", registry.Capability("新增用户", "add").
-		Handle(ginx.W(func(ctx *ginx.Context) (ginx.Result, error) {
-			return ginx.Result{Data: "OK"}, nil
-		})),
+	routes := capability.NewRouteRegistry(server)
+	routes.Mount(
+		capability.MountOptions{
+			Authorize: []gin.HandlerFunc{middleware.CheckPermissionWithRoutes(s.permSvc, routes)},
+		},
+		func(r *capability.Routes) {
+			r.Protected(registry).POST("/api/user/add", "add", "新增用户", ginx.W(func(ctx *ginx.Context) (ginx.Result, error) {
+				return ginx.Result{Data: "OK"}, nil
+			}))
+		},
 	)
 	s.server = server
 }

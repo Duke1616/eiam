@@ -7,31 +7,6 @@ import (
 	"github.com/samber/lo"
 )
 
-var (
-	globalRegistriesMu sync.RWMutex
-	globalRegistries   []IRegistry
-	globalSortMu       sync.Mutex
-	globalSort         int
-)
-
-func nextGlobalSort() int {
-	globalSortMu.Lock()
-	defer globalSortMu.Unlock()
-	globalSort++
-	return globalSort
-}
-
-// ResetGlobalRegistries 仅供单元测试重置全局状态
-func ResetGlobalRegistries() {
-	globalRegistriesMu.Lock()
-	defer globalRegistriesMu.Unlock()
-	globalRegistries = nil
-
-	globalSortMu.Lock()
-	globalSort = 0
-	globalSortMu.Unlock()
-}
-
 // IRegistry 是 capability 权限注册表的统一契约
 type IRegistry interface {
 	PermissionProvider
@@ -51,26 +26,23 @@ type IRegistry interface {
 	// DefaultScope 设置当前注册表默认作用域
 	DefaultScope(scope string) IRegistry
 
-	// Capability 兼容历史即时声明语法
-	Capability(name, code string) *Builder
-
-	// Declare 兼容历史调用，等同于 Capability
-	Declare(name, code string) *Builder
-
-	// Attach 兼容历史语法糖：为当前接口挂靠已有能力码
-	Attach(apiName, code string) *Builder
-
 	// GetPermission 根据 code 精确检索权限元数据
 	GetPermission(code string) (Permission, bool)
 }
 
 type permStore struct {
-	mu   sync.RWMutex
-	data map[string]*Permission
+	mu       sync.RWMutex
+	data     map[string]*Permission
+	nextSort int
 }
 
 func newPermStore() *permStore {
 	return &permStore{data: make(map[string]*Permission)}
+}
+
+func (s *permStore) allocSort() int {
+	s.nextSort++
+	return s.nextSort
 }
 
 type registry struct {
@@ -84,21 +56,13 @@ type registry struct {
 
 // NewRegistry 初始化一个业务模块权限注册表
 func NewRegistry(service, module, group string) IRegistry {
-	r := &registry{
+	return &registry{
 		service:      service,
 		module:       module,
 		group:        group,
 		defaultScope: ScopeTenant,
 		store:        newPermStore(),
 	}
-	registerToGlobal(r)
-	return r
-}
-
-func registerToGlobal(r IRegistry) {
-	globalRegistriesMu.Lock()
-	defer globalRegistriesMu.Unlock()
-	globalRegistries = append(globalRegistries, r)
 }
 
 func (r *registry) ProvidePermissions() []Permission {
@@ -137,7 +101,6 @@ func (r *registry) Module(module string, group ...string) IRegistry {
 		defaultScope: r.defaultScope,
 		store:        r.store, // 共享底层存储
 	}
-	registerToGlobal(sub)
 	return sub
 }
 
@@ -157,7 +120,6 @@ func (r *registry) For(m Model) IRegistry {
 		defaultScope: scope,
 		store:        r.store, // 共享底层存储与数据上报
 	}
-	registerToGlobal(sub)
 	return sub
 }
 
@@ -180,7 +142,6 @@ func (r *registry) Sub(name string, title ...string) IRegistry {
 		defaultScope: r.defaultScope,
 		store:        r.store,
 	}
-	registerToGlobal(sub)
 	return sub
 }
 
@@ -206,7 +167,7 @@ func (r *registry) Define(name, code string) *Capability {
 	if !ok {
 		sortVal := r.sort
 		if sortVal == 0 {
-			sortVal = nextGlobalSort()
+			sortVal = r.store.allocSort()
 			r.sort = sortVal
 		}
 		existing = &Permission{
@@ -222,45 +183,6 @@ func (r *registry) Define(name, code string) *Capability {
 	r.store.mu.Unlock()
 
 	return newCapability(r, existing)
-}
-
-func (r *registry) Capability(name, code string) *Builder {
-	cap := r.Define(name, code)
-	rb := cap.Route(WithName(name))
-	return newBuilder(cap, rb)
-}
-
-func (r *registry) Declare(name, code string) *Builder {
-	return r.Capability(name, code)
-}
-
-func (r *registry) Attach(apiName, code string) *Builder {
-	fullCode := r.normalizeCode(code)
-
-	r.store.mu.Lock()
-	existing, ok := r.store.data[fullCode]
-	if !ok {
-		// 兜底：若此前尚未定义，自动以 apiName 初始化
-		sortVal := r.sort
-		if sortVal == 0 {
-			sortVal = nextGlobalSort()
-			r.sort = sortVal
-		}
-		existing = &Permission{
-			Service: r.service,
-			Code:    fullCode,
-			Name:    apiName,
-			Group:   r.group,
-			Scope:   r.defaultScope,
-			Sort:    sortVal,
-		}
-		r.store.data[fullCode] = existing
-	}
-	r.store.mu.Unlock()
-
-	cap := newCapability(r, existing)
-	rb := cap.Route(WithName(apiName))
-	return newBuilder(cap, rb)
 }
 
 func (r *registry) normalizeCode(code string) string {

@@ -63,10 +63,9 @@ func (s *SamlHandlerTestSuite) SetupTest() {
 	})
 
 	hdl := NewHandler(s.appSvc, nil, nil, s.samlSvc)
-	hdl.PublicRoutes(engine)
-	routes := capability.NewRouteRegistry(engine)
-	hdl.PrivateRoutes(routes.Group(""))
-	routes.Seal()
+	capability.Mount(engine, capability.MountOptions{}, func(r *capability.Routes) {
+		r.MountHandlers(hdl)
+	})
 	s.server = engine
 }
 

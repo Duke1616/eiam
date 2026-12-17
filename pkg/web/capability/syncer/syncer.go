@@ -9,9 +9,6 @@ import (
 // Reporter 资产上报契约
 type Reporter = capability.Reporter
 
-// Registry 兼容历史别名
-type Registry = capability.Registry
-
 // Syncer 资产同步调度引擎接口
 type Syncer interface {
 	// WithOption 配置资产同步行为。

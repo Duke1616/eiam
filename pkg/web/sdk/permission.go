@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
-	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -145,16 +145,18 @@ type checkLoginResp struct {
 }
 
 type checkPolicyReq struct {
-	RequireBinding bool   `json:"require_binding,omitempty"`
-	Service        string `json:"service"`  // 物理维度：定位哪个服务的 API
-	Path           string `json:"path"`     // 物理维度
-	Method         string `json:"method"`   // 物理维度
-	Resource       string `json:"resource"` // 逻辑维度：判定哪个资源实例，如 "*" 或 "project:1"
+	IncludeIdentity bool   `json:"include_identity,omitempty"`
+	RequireBinding  bool   `json:"require_binding,omitempty"`
+	Service         string `json:"service"`  // 物理维度：定位哪个服务的 API
+	Path            string `json:"path"`     // 物理维度
+	Method          string `json:"method"`   // 物理维度
+	Resource        string `json:"resource"` // 逻辑维度：判定哪个资源实例，如 "*" 或 "project:1"
 }
 
 type authorizeResult struct {
 	pbac.Decision
-	Audit bool `json:"audit"`
+	Audit    bool            `json:"audit"`
+	Identity *checkLoginResp `json:"identity,omitempty"`
 }
 
 type apiResult[T any] struct {
@@ -163,154 +165,131 @@ type apiResult[T any] struct {
 	Data T      `json:"data"`
 }
 
+var (
+	errInvalidUserID   = errors.New("登录凭据无效")
+	errInvalidTenantID = errors.New("租户身份凭据无效")
+)
+
+// bind 将远端校验过的身份写入请求上下文。
+func (identity checkLoginResp) bind(ctx *gin.Context) error {
+	uid, err := identity.Uid.Int64()
+	if err != nil || uid <= 0 {
+		return errInvalidUserID
+	}
+	tid, err := identity.TenantID.Int64()
+	if err != nil || tid <= 0 {
+		return errInvalidTenantID
+	}
+	ctx.Request = ctx.Request.WithContext(ctxutil.WithUserInfo(ctx.Request.Context(), uid, tid, identity.Username))
+	return nil
+}
+
 // CheckLogin 登录检查中间件
 func (s *SDK) CheckLogin() gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		var res apiResult[checkLoginResp]
 		if err := s.callAPI(ctx, "/api/permission/check_login", nil, &res); err != nil {
 			s.logger.Error("CheckLogin 远程鉴权失败", elog.FieldErr(err))
+			ctx.AbortWithStatus(http.StatusInternalServerError)
 			return
 		}
-
-		uid, err := res.Data.Uid.Int64()
-		if err != nil || uid <= 0 {
-			s.logger.Error("CheckLogin 用户ID解析异常", elog.FieldErr(err), elog.Any("data", res.Data))
-			ctx.AbortWithStatusJSON(http.StatusUnauthorized, ginx.Result{Code: 401001, Msg: "登录凭据无效"})
+		if err := res.Data.bind(ctx); err != nil {
+			s.logger.Error("CheckLogin 身份解析失败", elog.FieldErr(err), elog.Any("data", res.Data))
+			code := 401001
+			if errors.Is(err, errInvalidTenantID) {
+				code = 401002
+			}
+			ctx.AbortWithStatusJSON(http.StatusUnauthorized, ginx.Result{Code: code, Msg: err.Error()})
 			return
 		}
-
-		tid, err := res.Data.TenantID.Int64()
-		if err != nil || tid <= 0 {
-			s.logger.Error("CheckLogin 租户ID解析异常", elog.FieldErr(err), elog.Any("data", res.Data))
-			ctx.AbortWithStatusJSON(http.StatusUnauthorized, ginx.Result{Code: 401002, Msg: "租户身份凭据无效"})
-			return
-		}
-
-		// 注入 context.WithValue (包含用户ID、租户ID与用户名，供下游服务与内生审计透传使用)
-		ctx.Request = ctx.Request.WithContext(ctxutil.WithUserInfo(ctx.Request.Context(), uid, tid, res.Data.Username))
-
 		ctx.Next()
 	}
 }
 
-// ProtectedRouteGroup 创建受 EIAM 保护的根路由组，业务前缀由各模块注册。
-func (s *SDK) ProtectedRouteGroup(routes *capability.RouteRegistry) *capability.RouteGroup {
-	return routes.ProtectedGroup("", s.CheckLogin(), s.CheckPolicyWithRoutes(routes))
-}
-
-// ProtectedRouteGroupWithLocalSession 允许平台用本地会话补齐 EIAM 凭据。
-func (s *SDK) ProtectedRouteGroupWithLocalSession(routes *capability.RouteRegistry,
-	hasSession func(*gin.Context) bool, requireSession gin.HandlerFunc,
-) *capability.RouteGroup {
-	return routes.ProtectedGroup("", sessionFallback(hasSession, requireSession),
-		s.CheckLogin(), s.CheckPolicyWithRoutes(routes))
-}
-
-// CheckPolicy 按 Handler 绑定的能力执行权限判定，并按 EIAM 的决策上报审计。
-func (s *SDK) CheckPolicy() gin.HandlerFunc {
-	return s.checkPolicy(func(ctx *gin.Context) (capability.ResourceInfo, bool) {
-		return capability.GetResourceInfo(reflect.ValueOf(ctx.Handler()).Pointer())
-	}, false)
-}
-
-// CheckPolicyWithRoutes 对受控路由使用封存后的能力注册表，通常挂在 ProtectedGroup。
-func (s *SDK) CheckPolicyWithRoutes(routes *capability.RouteRegistry) gin.HandlerFunc {
+// AuthorizeWithRoutes 单次请求完成身份校验与授权，适用于有能力绑定的业务路由。
+func (s *SDK) AuthorizeWithRoutes(routes *capability.RouteRegistry) gin.HandlerFunc {
 	if routes == nil {
 		panic("鉴权中间件需要能力路由注册表")
 	}
-	return s.checkPolicy(routes.LookupRequest, true)
+	return s.checkPolicy(routes.LookupRequest)
 }
 
-func (s *SDK) checkPolicy(lookup func(*gin.Context) (capability.ResourceInfo, bool), requireBinding bool) gin.HandlerFunc {
+func (s *SDK) checkPolicy(lookup func(*gin.Context) (capability.ResourceInfo, bool)) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
-		info, ok := lookup(ctx)
-		if !ok {
-			if requireBinding && ctx.FullPath() != "" {
-				ctx.AbortWithStatus(http.StatusForbidden)
-				return
-			}
-			// 未打标接口，默认仅需要登录校验 (由 session 中间件负责)，此处直接跳过鉴权
-			ctx.Next()
+		info, found := lookup(ctx)
+		if !found {
+			ctx.AbortWithStatus(http.StatusForbidden)
 			return
 		}
 
-		// 1. 发起远程统一鉴权判定
-		path, method := s.resolvePolicyPath(ctx.FullPath()), ctx.Request.Method
+		req := checkPolicyReq{
+			Service:         info.Service,
+			Method:          ctx.Request.Method,
+			Path:            s.resolvePolicyPath(ctx.FullPath()),
+			RequireBinding:  true,
+			IncludeIdentity: true,
+		}
 		var res apiResult[authorizeResult]
-		if err := s.callAPI(ctx, "/api/permission/check_policy", checkPolicyReq{
-			RequireBinding: requireBinding,
-			Service:        info.Service,
-			Path:           path,
-			Method:         method,
-		}, &res); err != nil {
+		if err := s.callAPI(ctx, "/api/permission/check_policy", req, &res); err != nil {
+			code := http.StatusInternalServerError
+			var status remoteStatusError
+			if errors.As(err, &status) && int(status) == http.StatusUnauthorized {
+				code = http.StatusUnauthorized
+			}
+			ctx.AbortWithStatus(code)
+			return
+		}
+		if res.Code != 0 {
+			ctx.AbortWithStatus(http.StatusBadGateway)
 			return
 		}
 
-		if !res.Data.Allowed {
-			reason := lo.CoalesceOrEmpty(res.Data.Reason, "没有权限执行该操作")
-			s.logger.Warn("鉴权拒绝",
-				elog.String("service", info.Service),
-				elog.String("method", method),
-				elog.String("path", path),
-				elog.String("reason", reason))
-			ctx.AbortWithStatusJSON(http.StatusForbidden, ginx.Result{
-				Code: 403001,
-				Msg:  reason,
-			})
+		if !s.allowPolicy(ctx, info, req.Method, req.Path, res.Data) {
 			return
 		}
-		if res.Data.FilterProfile != info.FilterProfile {
-			s.logger.Warn("数据过滤画像不匹配拒绝",
-				elog.String("expected", string(info.FilterProfile)),
-				elog.String("actual", string(res.Data.FilterProfile)))
-			ctx.AbortWithStatusJSON(http.StatusForbidden, ginx.Result{
-				Code: 403002,
-				Msg:  "数据范围约束配置不匹配",
-			})
+		identity := res.Data.Identity
+		if identity == nil || identity.Username == "" || identity.bind(ctx) != nil {
+			ctx.AbortWithStatus(http.StatusBadGateway)
 			return
 		}
-
 		ctx.Request = ctx.Request.WithContext(pbac.WithDecision(ctx.Request.Context(), res.Data.Decision))
 
-		// 2. 根据 EIAM 集中下发的决策指令判断是否需要审计 (EIAM 统一配置管控，微服务零配置即时生效)
 		if !res.Data.Audit {
 			ctx.Next()
 			return
 		}
-
-		// 3. 环绕切面放行执行业务 Handler
-		startTime := time.Now()
+		startedAt := time.Now()
 		ctx.Next()
-
-		// 4. 透明采集业务执行状态并极速入队
-		var err error
-		if len(ctx.Errors) > 0 {
-			err = ctx.Errors.Last()
-		}
-		status, failReason := capability.EvaluateHTTPStatus(ctx.Writer.Status(), err)
-
-		reqCtx := ctx.Request.Context()
-		record := OperationRecord{
-			TenantID:     ctxutil.GetTenantID(reqCtx).Int64(),
-			Service:      info.Service,
-			OperatorID:   ctxutil.GetUserID(reqCtx).Int64(),
-			OperatorName: ctxutil.GetUsername(reqCtx),
-			Module:       info.Group,
-			Action:       info.Code,
-			ResourceID:   extractParam(ctx),
-			ResourceName: info.Name,
-			ResourceURN:  capability.BuildApiURN(info.Service, method, path),
-			AfterState:   ctx.Request.URL.RawQuery,
-			Status:       status,
-			FailReason:   failReason,
-			ClientIP:     ctx.ClientIP(),
-			UserAgent:    ctx.Request.UserAgent(),
-			Ctime:        startTime.UnixMilli(),
-		}
-
-		// 非阻塞投递至批处理器
-		_ = s.batcher.Push(record)
+		s.recordPolicyAudit(ctx, info, req.Method, req.Path, startedAt)
 	}
+}
+
+func (s *SDK) allowPolicy(ctx *gin.Context, info capability.ResourceInfo, method, path string, result authorizeResult) bool {
+	if !result.Allowed {
+		reason := lo.CoalesceOrEmpty(result.Reason, "没有权限执行该操作")
+		s.logger.Warn("鉴权拒绝",
+			elog.String("service", info.Service),
+			elog.String("method", method),
+			elog.String("path", path),
+			elog.String("reason", reason))
+		ctx.AbortWithStatusJSON(http.StatusForbidden, ginx.Result{
+			Code: 403001,
+			Msg:  reason,
+		})
+		return false
+	}
+	if result.FilterProfile != info.FilterProfile {
+		s.logger.Warn("数据过滤画像不匹配拒绝",
+			elog.String("expected", string(info.FilterProfile)),
+			elog.String("actual", string(result.FilterProfile)))
+		ctx.AbortWithStatusJSON(http.StatusForbidden, ginx.Result{
+			Code: 403002,
+			Msg:  "数据范围约束配置不匹配",
+		})
+		return false
+	}
+
+	return true
 }
 
 func (s *SDK) resolvePolicyPath(path string) string {
@@ -342,16 +321,18 @@ func (s *SDK) callAPI(ctx *gin.Context, path string, body any, out any) error {
 	if setCookie != "" {
 		ctx.Header("Set-Cookie", setCookie)
 	}
-	if err != nil {
-		ctx.AbortWithStatus(http.StatusInternalServerError)
-		return err
-	}
-	return nil
+	return err
 }
 
 func (s *SDK) callAPIWithCtx(ctx context.Context, path string, body any, out any) error {
 	_, err := s.doRequest(ctx, path, body, nil, out)
 	return err
+}
+
+type remoteStatusError int
+
+func (e remoteStatusError) Error() string {
+	return fmt.Sprintf("鉴权中心状态异常: %d", e)
 }
 
 func (s *SDK) doRequest(ctx context.Context, path string, body any, headers http.Header, out any) (string, error) {
@@ -385,7 +366,7 @@ func (s *SDK) doRequest(ctx context.Context, path string, body any, headers http
 
 	setCookie := resp.Header.Get("Set-Cookie")
 	if resp.StatusCode != http.StatusOK {
-		return setCookie, fmt.Errorf("鉴权中心状态异常: %d", resp.StatusCode)
+		return setCookie, remoteStatusError(resp.StatusCode)
 	}
 
 	if out != nil {

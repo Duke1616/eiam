@@ -60,44 +60,28 @@ func NewHandler(svc permissionsvc.IPermissionService, tokenSvc tokensvc.IPersona
 	return h
 }
 
-func (h *Handler) PublicRoutes(server *gin.Engine) {
+func (h *Handler) PublicRoutes(server gin.IRouter) {
 	g := server.Group("/api/permission")
 	// 鉴权接口本身需要公开，因为 SDK 内部会带上 Token 并在逻辑内自行校验
 	g.POST("/check_login", ginx.W(h.CheckLogin))
 	g.POST("/check_policy", ginx.B[CheckPolicyReq](h.CheckPolicy))
 }
 
-func (h *Handler) IdentityRoutes(server *gin.Engine) {
+func (h *Handler) IdentityRoutes(server *capability.RouteGroup) {
 	g := server.Group("/api/permission")
-
 	// 核心业务：查询当前用户的权限资产、用于前端渲染菜单
 	g.GET("/menus", ginx.S(h.GetAuthorizedMenus))
 }
 
-func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
+func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
 	g := server.Group("/api/permission")
 
-	// 元数据管理：查询权限资产清单
-	g.GET("/manifest", ginx.W(h.GetPermissionManifest),
-		h.Define("权限资产清单", "manifest").
-			Needs(permcontract.Permission.MenusByUrns).Route(),
-	)
-
-	// 授权治理：查询全量授权关系列表
-	g.POST("/authorizations", ginx.B[AuthorizationQueryReq](h.ListAuthorizations),
-		h.Define("授权治理列表", "view_authorizations").Route(),
-	)
-
-	// 授权治理：查询可授权主体 (用户/角色)
-	g.POST("/subjects/search", ginx.B[SearchSubjectsReq](h.SearchSubjects),
-		h.Define("搜索授权主体", "search_subjects").Route(),
-	)
-
-	// 批量根据 URN 查询菜单详情
-	g.POST("/menus/by_urns", ginx.B[QueryMenusByURNsReq](h.ListMenusByURNs),
-		h.Define("批量根据 URN 查询菜单详情", "menus_by_urns").
-			NoSync().Route(),
-	)
+	g.GET("/manifest", "manifest", "权限资产清单", ginx.W(h.GetPermissionManifest)).
+		Needs(permcontract.Permission.MenusByUrns)
+	g.POST("/authorizations", "view_authorizations", "授权治理列表", ginx.B[AuthorizationQueryReq](h.ListAuthorizations))
+	g.POST("/subjects/search", "search_subjects", "搜索授权主体", ginx.B[SearchSubjectsReq](h.SearchSubjects))
+	g.POST("/menus/by_urns", "menus_by_urns", "批量根据 URN 查询菜单详情", ginx.B[QueryMenusByURNsReq](h.ListMenusByURNs)).
+		NoSync()
 }
 
 func (h *Handler) GetPermissionManifest(ctx *ginx.Context) (ginx.Result, error) {
@@ -170,15 +154,16 @@ func (h *Handler) CheckLogin(ctx *ginx.Context) (ginx.Result, error) {
 
 // CheckPolicy 实现 SDK 的全链路权限判定决策
 func (h *Handler) CheckPolicy(ctx *ginx.Context, req CheckPolicyReq) (ginx.Result, error) {
-	// 1. 获取带有身份信息的 Context 和用户名
 	newCtx, claims, err := h.ctxWithAuth(ctx)
 	if err != nil {
+		if req.IncludeIdentity {
+			return ErrUnauthenticated, ginx.ErrUnauthorized
+		}
 		return ErrUnauthenticated, err
 	}
 
 	username := claims.Data["username"]
 
-	// 2. 调用全链路 CheckAPI 逻辑 (物理 Path -> 能力码 -> 逻辑权限判定)
 	decision, err := h.svc.CheckAPIDecision(newCtx, username, req.Service, req.Method, req.Path, req.RequireBinding)
 	if err != nil {
 		return ginx.Result{
@@ -190,15 +175,18 @@ func (h *Handler) CheckPolicy(ctx *ginx.Context, req CheckPolicyReq) (ginx.Resul
 		}, nil
 	}
 
-	audit := h.matcher.ShouldAuditMethod(req.Method) && !h.matcher.IsIgnoredPath(req.Path)
-
-	return ginx.Result{
-		Code: 0,
-		Data: CheckPolicyResp{
-			Decision: decision,
-			Audit:    audit,
-		},
-	}, nil
+	response := CheckPolicyResp{
+		Decision: decision,
+		Audit:    h.matcher.ShouldAuditMethod(req.Method) && !h.matcher.IsIgnoredPath(req.Path),
+	}
+	if req.IncludeIdentity && decision.Allowed {
+		response.Identity = &VerifiedIdentity{
+			UID:      claims.Uid,
+			TenantID: claims.Data["tenant_id"],
+			Username: username,
+		}
+	}
+	return ginx.Result{Data: response}, nil
 }
 
 // ctxWithAuth 辅助方法：识别专用标头 X-Eiam-Token 个人 API Token 或回退至用户 Session 双模认证

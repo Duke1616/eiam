@@ -1,7 +1,6 @@
 package capability
 
 import (
-	"reflect"
 	"slices"
 	"strings"
 
@@ -13,7 +12,6 @@ import (
 type Collector struct {
 	providers     []PermissionProvider
 	menuProviders []MenuProvider
-	engine        *gin.Engine
 	routes        *RouteRegistry
 	service       string
 	source        string
@@ -32,10 +30,6 @@ func WithPermissions(p ...PermissionProvider) SyncOption {
 
 func WithMenus(m ...MenuProvider) SyncOption {
 	return func(c *Collector) { c.menuProviders = append(c.menuProviders, m...) }
-}
-
-func WithRouter(engine *gin.Engine) SyncOption {
-	return func(c *Collector) { c.engine = engine }
 }
 
 // WithRouteRegistry 使用显式路由绑定作为唯一的 API 元数据来源。
@@ -83,15 +77,11 @@ func (c *Collector) Collect(opts ...SyncOption) SyncRequest {
 }
 
 func (c *Collector) collectPermissions() []Permission {
-	globalRegistriesMu.RLock()
-	regs := slices.Clone(globalRegistries)
-	globalRegistriesMu.RUnlock()
-
-	// 统一汇聚所有显式与全局 Provider
-	providers := make([]PermissionProvider, 0, len(c.providers)+len(regs))
+	// 统一汇聚显式传入的 Provider 与 RouteRegistry 中自动追踪的 Provider
+	providers := make([]PermissionProvider, 0, len(c.providers)+1)
 	providers = append(providers, c.providers...)
-	for _, reg := range regs {
-		providers = append(providers, reg)
+	if c.routes != nil {
+		providers = append(providers, c.routes)
 	}
 
 	// 提取全部权限 -> 过滤 NoSync -> 按 Code 唯一去重
@@ -116,28 +106,15 @@ func (c *Collector) collectPermissions() []Permission {
 }
 
 func (c *Collector) collectAPIs() []ResourceInfo {
-	engine := c.engine
-	var lookup func(gin.RouteInfo) (ResourceInfo, bool)
-	switch {
-	case c.routes != nil:
-		if !c.routes.sealed {
-			panic("同步前必须封存能力路由注册表")
-		}
-		engine = c.routes.engine
-		lookup = func(route gin.RouteInfo) (ResourceInfo, bool) {
-			return c.routes.Lookup(route.Method, route.Path)
-		}
-	case engine != nil:
-		runtime := DefaultRuntime()
-		lookup = func(route gin.RouteInfo) (ResourceInfo, bool) {
-			return runtime.Get(reflect.ValueOf(route.HandlerFunc).Pointer())
-		}
-	default:
+	if c.routes == nil {
 		return nil
 	}
+	if !c.routes.sealed {
+		panic("同步前必须封存能力路由注册表")
+	}
 
-	return lo.FilterMap(engine.Routes(), func(route gin.RouteInfo, _ int) (ResourceInfo, bool) {
-		info, ok := lookup(route)
+	return lo.FilterMap(c.routes.engine.Routes(), func(route gin.RouteInfo, _ int) (ResourceInfo, bool) {
+		info, ok := c.routes.Lookup(route.Method, route.Path)
 		if !ok {
 			return ResourceInfo{}, false
 		}

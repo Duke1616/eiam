@@ -16,11 +16,12 @@ func TestRouteRegistryMatchesRequestsAndAssets(t *testing.T) {
 	routes := NewRouteRegistry(engine)
 	reg := NewRegistry("task", "manager", "任务管理")
 	shared := func(ctx *gin.Context) { ctx.Status(http.StatusNoContent) }
-	group := routes.ProtectedGroup("/api", func(ctx *gin.Context) {
+	group := routes.Group("/api", func(ctx *gin.Context) {
 		if info, ok := routes.LookupRequest(ctx); ok {
 			ctx.Header("Test-Action", info.Code)
 		}
 	}).Group("/tasks/")
+	group.requireBinding = true
 	testCases := []struct {
 		method, relativePath, template, requestPath, action string
 		noAudit                                             bool
@@ -54,7 +55,7 @@ func TestRouteRegistryMatchesRequestsAndAssets(t *testing.T) {
 	}
 
 	other := NewRouteRegistry(gin.New())
-	other.Group("/api/tasks").GET("/:id", shared, reg.Capability("别名", "other").Route())
+	other.Group("/api/tasks").GET("/:id", shared, reg.Define("别名", "other").Route())
 	other.Seal()
 	otherInfo, ok := other.Lookup(http.MethodGet, "/api/tasks/:id")
 	require.True(t, ok)

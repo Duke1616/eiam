@@ -23,35 +23,19 @@ func NewHandler(svc depts_vc.IDepartmentService) *Handler {
 	}
 }
 
-func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
+func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
 	g := server.Group("/api/department")
 
-	g.POST("/create", ginx.B[CreateDeptRequest](h.Create),
-		h.Define("创建部门", "add").Route(),
-	)
-	g.POST("/update", ginx.B[UpdateDeptRequest](h.Update),
-		h.Define("修改部门", "edit").
-			Needs(permission.Department.Get).Route(),
-	)
-	g.DELETE("/delete/:id", ginx.W(h.Delete),
-		h.Define("删除部门", "delete").Route(),
-	)
-	g.GET("/list", ginx.W(h.List),
-		h.Define("部门树", "view").Route(),
-	)
-	g.GET("/detail/:id", ginx.W(h.Detail),
-		h.Define("部门详情", "get").Route(),
-	)
-	g.POST("/assign", ginx.B[AssignUsersRequest](h.AssignUsers),
-		h.Define("分配部门成员", "assign").
-			Needs(permission.User.View).Route(),
-	)
-	g.POST("/remove", ginx.B[RemoveUsersRequest](h.RemoveUsers),
-		h.Define("移除部门成员", "remove").Route(),
-	)
-	g.POST("/members", ginx.B[ListMembersRequest](h.ListMembers),
-		h.Define("部门成员列表", "members").Route(),
-	)
+	g.POST("/create", "add", "创建部门", ginx.B[CreateDeptRequest](h.Create))
+	g.POST("/update", "edit", "修改部门", ginx.B[UpdateDeptRequest](h.Update)).
+		Needs(permission.Department.Get)
+	g.DELETE("/delete/:id", "delete", "删除部门", ginx.W(h.Delete))
+	g.GET("/list", "view", "部门树", ginx.W(h.List))
+	g.GET("/detail/:id", "get", "部门详情", ginx.W(h.Detail))
+	g.POST("/assign", "assign", "分配部门成员", ginx.B[AssignUsersRequest](h.AssignUsers)).
+		Needs(permission.User.View)
+	g.POST("/remove", "remove", "移除部门成员", ginx.B[RemoveUsersRequest](h.RemoveUsers))
+	g.POST("/members", "members", "部门成员列表", ginx.B[ListMembersRequest](h.ListMembers))
 }
 
 func (h *Handler) Create(ctx *ginx.Context, req CreateDeptRequest) (ginx.Result, error) {

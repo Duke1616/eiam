@@ -27,8 +27,16 @@ func NewHandler(svc auditsvc.IAuditService, producer auditevt.IAuditProducer) *H
 }
 
 // PublicRoutes 注册开放给微服务 SDK 的批量上报端点
-func (h *Handler) PublicRoutes(server *gin.Engine) {
+func (h *Handler) PublicRoutes(server gin.IRouter) {
 	server.POST("/api/audit/batch", ginx.B[BatchOperationReq](h.ReportBatchOperations))
+}
+
+// PrivateRoutes 注册审计管理私有路由
+func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
+	g := server.Group("/api/audit")
+
+	g.POST("/auth/list", "view_auth", "查看认证审计", ginx.B[ListAuthLogReq](h.ListAuthLogs))
+	g.POST("/operation/list", "view_operation", "查看操作审计", ginx.B[ListOperationLogReq](h.ListOperationLogs))
 }
 
 // ReportBatchOperations 接收微服务 SDK 批量聚合上报的操作审计日志 (零阻塞入队)
@@ -56,17 +64,6 @@ func (h *Handler) ReportBatchOperations(ctx *ginx.Context, req BatchOperationReq
 	return ginx.Result{Msg: "ok"}, nil
 }
 
-// PrivateRoutes 注册审计管理私有路由
-func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
-	g := server.Group("/api/audit")
-
-	g.POST("/auth/list", ginx.B[ListAuthLogReq](h.ListAuthLogs),
-		h.Define("查看认证审计", "view_auth").Route(),
-	)
-	g.POST("/operation/list", ginx.B[ListOperationLogReq](h.ListOperationLogs),
-		h.Define("查看操作审计", "view_operation").Route(),
-	)
-}
 
 // ListAuthLogs 分页查询认证审计日志
 func (h *Handler) ListAuthLogs(ctx *ginx.Context, req ListAuthLogReq) (ginx.Result, error) {

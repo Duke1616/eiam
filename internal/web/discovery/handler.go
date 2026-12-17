@@ -68,31 +68,20 @@ func (h *Handler) AuthMiddleware() gin.HandlerFunc {
 	}
 }
 
-func (h *Handler) PublicRoutes(server *gin.Engine) {
-	g := server.Group("/api/v1/discovery")
-	g.Use(h.AuthMiddleware())
-
+func (h *Handler) PublicRoutes(server gin.IRouter) {
+	g := server.Group("/api/v1/discovery", h.AuthMiddleware())
 	// 接收资产同步请求 (支持 HTTP 代理模式)
 	g.POST("/sync", ginx.B[capability.SyncRequest](h.Sync))
 }
 
-func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
+func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
 	g := server.Group("/api/service")
-	g.POST("/list", ginx.B[ListServicesReq](h.ListServices),
-		h.Define("服务目录列表", "view").Route(),
-	)
-	g.POST("/create", ginx.B[RegisterExternalServiceReq](h.RegisterExternalService),
-		h.Define("注册外部服务", "add").Route(),
-	)
-	g.POST("/update", ginx.B[UpdateExternalServiceReq](h.UpdateExternalService),
-		h.Define("更新外部服务", "edit").Route(),
-	)
-	g.DELETE("/delete/:code", ginx.W(h.DeleteExternalService),
-		h.Define("删除外部服务", "delete").Route(),
-	)
-	g.POST("/token", ginx.B[GenerateTokenReq](h.GenerateToken),
-		h.Define("签发服务令牌", "generate_token").Route(),
-	)
+
+	g.POST("/list", "view", "服务目录列表", ginx.B[ListServicesReq](h.ListServices))
+	g.POST("/create", "add", "注册外部服务", ginx.B[RegisterExternalServiceReq](h.RegisterExternalService))
+	g.POST("/update", "edit", "更新外部服务", ginx.B[UpdateExternalServiceReq](h.UpdateExternalService))
+	g.DELETE("/delete/:code", "delete", "删除外部服务", ginx.W(h.DeleteExternalService))
+	g.POST("/token", "generate_token", "签发服务令牌", ginx.B[GenerateTokenReq](h.GenerateToken))
 }
 
 type ListServicesReq struct {

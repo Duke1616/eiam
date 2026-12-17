@@ -23,7 +23,7 @@ func TestSessionFallbackKeepsExplicitCredentials(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			router := gin.New()
-			router.GET("/", sessionFallback(func(*gin.Context) bool {
+			router.GET("/", SessionFallback(func(*gin.Context) bool {
 				return tc.withSession
 			}, func(c *gin.Context) {
 				c.AbortWithStatus(http.StatusUnauthorized)

@@ -177,11 +177,6 @@ func (b *AuditBuilder) WithRecorder(r IAuditRecorder) *AuditBuilder {
 	return b
 }
 
-// Build 生成无侵入轻量 Gin 拦截器 (100% 纯粹操作审计，杜绝任何业务特判)
-func (b *AuditBuilder) Build() gin.HandlerFunc {
-	return b.build(legacyResourceInfo)
-}
-
 func (b *AuditBuilder) build(lookup func(*gin.Context) (capability.ResourceInfo, bool)) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		path := ctx.Request.URL.Path
@@ -213,7 +208,7 @@ func (b *AuditBuilder) build(lookup func(*gin.Context) (capability.ResourceInfo,
 // Audit 全站统一安全审计切面便捷门面
 func Audit(producer auditevt.IAuditProducer, opts ...any) gin.HandlerFunc {
 	matcher := NewAuditMatcher(DefaultAuditConfig())
-	lookup := legacyResourceInfo
+	var lookup func(*gin.Context) (capability.ResourceInfo, bool)
 	for _, opt := range opts {
 		switch v := opt.(type) {
 		case IAuditMatcher:
@@ -226,6 +221,9 @@ func Audit(producer auditevt.IAuditProducer, opts ...any) gin.HandlerFunc {
 			}
 			lookup = v.LookupRequest
 		}
+	}
+	if lookup == nil {
+		panic("审计中间件需要能力路由注册表")
 	}
 	return NewAuditBuilder(producer, matcher).build(lookup)
 }

@@ -55,6 +55,7 @@ type ResourceInfo struct {
 	Service          string             `json:"service"`
 	NoAudit          bool               `json:"no_audit"`
 	AllowCrossTenant bool               `json:"allow_cross_tenant"`
+	TenantOverride   bool               `json:"tenant_override,omitempty"`
 	FilterProfile    pbac.FilterProfile `json:"filter_profile,omitempty"`
 }
 

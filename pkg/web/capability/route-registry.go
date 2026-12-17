@@ -16,33 +16,46 @@ type routeKey struct {
 
 // RouteRegistry 绑定单个 Gin engine。应在启动期注册并封存，再开始处理请求和同步资产。
 type RouteRegistry struct {
-	engine *gin.Engine
-	routes map[routeKey]ResourceInfo
-	sealed bool
+	engine    *gin.Engine
+	routes    map[routeKey]ResourceInfo
+	providers []PermissionProvider
+	providerSet map[PermissionProvider]struct{}
+	sealed    bool
 }
 
 func NewRouteRegistry(engine *gin.Engine) *RouteRegistry {
 	if engine == nil {
 		panic("能力路由注册表需要 Gin engine")
 	}
-	return &RouteRegistry{engine: engine, routes: make(map[routeKey]ResourceInfo)}
+	return &RouteRegistry{
+		engine:      engine,
+		routes:      make(map[routeKey]ResourceInfo),
+		providerSet: make(map[PermissionProvider]struct{}),
+	}
+}
+
+func (r *RouteRegistry) trackProvider(p PermissionProvider) {
+	if p == nil {
+		return
+	}
+	if _, exists := r.providerSet[p]; exists {
+		return
+	}
+	r.providerSet[p] = struct{}{}
+	r.providers = append(r.providers, p)
+}
+
+// ProvidePermissions 汇总当前路由注册表关联的所有逻辑权限声明。
+func (r *RouteRegistry) ProvidePermissions() []Permission {
+	var perms []Permission
+	for _, p := range r.providers {
+		perms = append(perms, p.ProvidePermissions()...)
+	}
+	return perms
 }
 
 func (r *RouteRegistry) Group(relativePath string, middleware ...gin.HandlerFunc) *RouteGroup {
 	return &RouteGroup{registry: r, group: r.engine.Group(relativePath, middleware...)}
-}
-
-// ProtectedGroup 将鉴权和必绑约束应用到该组及其子组。
-func (r *RouteRegistry) ProtectedGroup(relativePath string, authorize gin.HandlerFunc, middleware ...gin.HandlerFunc) *RouteGroup {
-	chain := append([]gin.HandlerFunc{authorize}, middleware...)
-	for _, handler := range chain {
-		if handler == nil {
-			panic("受控路由组的鉴权中间件不能为空")
-		}
-	}
-	group := r.Group(relativePath, chain...)
-	group.requireBinding = true
-	return group
 }
 
 // Seal 在开始服务前核对注册表与 Gin 使用的路由模板，并禁止后续写入。
@@ -132,9 +145,21 @@ func (g *RouteGroup) Handle(method, relativePath string, handler gin.HandlerFunc
 	}
 
 	g.group.Handle(method, relativePath, handler)
+	if bindings[0].cap.reg != nil {
+		g.registry.trackProvider(bindings[0].cap.reg)
+	}
 	info.Method = method
 	info.Path = fullPath
-	g.registry.routes[routeKey{method: method, path: fullPath}] = info
+	g.registry.setRouteInfo(method, fullPath, info)
+}
+
+func (r *RouteRegistry) setRouteInfo(method, fullPath string, info ResourceInfo) {
+	if r.sealed {
+		panic("能力路由注册表已封存")
+	}
+	info.Method = method
+	info.Path = fullPath
+	r.routes[routeKey{method: method, path: fullPath}] = info
 }
 
 // 与 Gin 保持一致，确保请求匹配和元数据注册使用同一个路由模板。

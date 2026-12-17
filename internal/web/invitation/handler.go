@@ -9,7 +9,6 @@ import (
 	"github.com/Duke1616/eiam/internal/service/invitation"
 	"github.com/Duke1616/eiam/pkg/contract/permission"
 	"github.com/Duke1616/eiam/pkg/web/capability"
-	"github.com/Duke1616/eiam/pkg/web/middleware"
 	"github.com/ecodeclub/ginx"
 	"github.com/ecodeclub/ginx/session"
 	"github.com/gin-gonic/gin"
@@ -30,40 +29,30 @@ func NewHandler(svc invitation.IInvitationService, sp session.Provider) *Handler
 	}
 }
 
-func (h *Handler) PublicRoutes(server *gin.Engine) {
+func (h *Handler) PublicRoutes(server gin.IRouter) {
 	g := server.Group("/api/invitation")
 	g.GET("/verify/:code", ginx.W(h.VerifyInvitation))
 }
 
-func (h *Handler) IdentityRoutes(server *gin.Engine) {
+func (h *Handler) IdentityRoutes(server *capability.RouteGroup) {
 	g := server.Group("/api/invitation")
 	g.POST("/accept", ginx.B[AcceptInvitationReq](h.AcceptInvitation))
 }
 
-func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
+func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
 	g := server.Group("/api/invitation")
 
-	g.POST("/create", middleware.BTO[CreateInvitationReq](h.CreateInvitation),
-		h.Define("创建邀请", "add").
-			Needs(permission.Role.View).Route(),
-	)
-	g.POST("/list", middleware.BTO[Page](h.ListInvitations),
-		h.Define("邀请列表", "view").Route(),
-	)
-	g.DELETE("/revoke/:code", ginx.W(h.RevokeInvitation),
-		h.Define("撤回邀请", "delete").Route(),
-	)
-	g.POST("/batch_revoke", ginx.B[BatchRevokeInvitationReq](h.BatchRevoke),
-		h.Define("批量撤回邀请", "batch_delete").Route(),
-	)
+	g.POST("/create", "add", "创建邀请", ginx.B[CreateInvitationReq](h.CreateInvitation)).
+		Needs(permission.Role.View).TenantOverride()
+	g.POST("/list", "view", "邀请列表", ginx.B[Page](h.ListInvitations)).
+		TenantOverride()
+	g.DELETE("/revoke/:code", "delete", "撤回邀请", ginx.W(h.RevokeInvitation))
+	g.POST("/batch_revoke", "batch_delete", "批量撤回邀请", ginx.B[BatchRevokeInvitationReq](h.BatchRevoke))
 
 	// 申请管理
-	g.POST("/requests", middleware.BTO[Page](h.ListJoinRequests),
-		h.Define("申请列表", "view_requests").Route(),
-	)
-	g.POST("/requests/handle", ginx.B[HandleJoinRequestReq](h.HandleJoinRequest),
-		h.Define("处理申请", "handle_request").Route(),
-	)
+	g.POST("/requests", "view_requests", "申请列表", ginx.B[Page](h.ListJoinRequests)).
+		TenantOverride()
+	g.POST("/requests/handle", "handle_request", "处理申请", ginx.B[HandleJoinRequestReq](h.HandleJoinRequest))
 }
 
 func (h *Handler) CreateInvitation(ctx *ginx.Context, req CreateInvitationReq) (ginx.Result, error) {

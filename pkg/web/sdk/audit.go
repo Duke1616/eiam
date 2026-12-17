@@ -1,6 +1,9 @@
 package sdk
 
 import (
+	"time"
+
+	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/gin-gonic/gin"
 )
@@ -27,4 +30,35 @@ type OperationRecord struct {
 // extractParam 探测路由参数中的资源唯一标识
 func extractParam(ctx *gin.Context) string {
 	return capability.ExtractResourceParam(ctx)
+}
+
+// recordPolicyAudit 在业务 Handler 执行后记录已验证的身份和实际执行结果。
+func (s *SDK) recordPolicyAudit(ctx *gin.Context, info capability.ResourceInfo, method, path string, startedAt time.Time) {
+	var err error
+	if len(ctx.Errors) > 0 {
+		err = ctx.Errors.Last()
+	}
+	status, failReason := capability.EvaluateHTTPStatus(ctx.Writer.Status(), err)
+
+	reqCtx := ctx.Request.Context()
+	record := OperationRecord{
+		TenantID:     ctxutil.GetTenantID(reqCtx).Int64(),
+		Service:      info.Service,
+		OperatorID:   ctxutil.GetUserID(reqCtx).Int64(),
+		OperatorName: ctxutil.GetUsername(reqCtx),
+		Module:       info.Group,
+		Action:       info.Code,
+		ResourceID:   extractParam(ctx),
+		ResourceName: info.Name,
+		ResourceURN:  capability.BuildApiURN(info.Service, method, path),
+		AfterState:   ctx.Request.URL.RawQuery,
+		Status:       status,
+		FailReason:   failReason,
+		ClientIP:     ctx.ClientIP(),
+		UserAgent:    ctx.Request.UserAgent(),
+		Ctime:        startedAt.UnixMilli(),
+	}
+
+	// 非阻塞投递至批处理器
+	_ = s.batcher.Push(record)
 }

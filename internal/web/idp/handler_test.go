@@ -19,13 +19,10 @@ func TestHandler_RouteRegistration(t *testing.T) {
 	hdl := NewHandler(nil, nil, nil, nil)
 	assert.NotNil(t, hdl)
 
-	// 测试公共路由注册不 panic
-	hdl.PublicRoutes(server)
-
-	// 测试私有路由注册不 panic
-	routesRegistry := capability.NewRouteRegistry(server)
-	hdl.PrivateRoutes(routesRegistry.Group(""))
-	routesRegistry.Seal()
+	// 测试统一路由注册不 panic
+	capability.Mount(server, capability.MountOptions{}, func(r *capability.Routes) {
+		r.MountHandlers(hdl)
+	})
 
 	routes := server.Routes()
 	assert.NotEmpty(t, routes)
@@ -107,7 +104,10 @@ func TestHandler_RewriteMiddleware(t *testing.T) {
 			var recordedPath string
 
 			hdl := NewHandler(nil, nil, nil, nil)
-			hdl.PublicRoutes(server)
+			server.Use(ProtocolPathMiddleware())
+			capability.Mount(server, capability.MountOptions{}, func(r *capability.Routes) {
+				r.MountHandlers(hdl)
+			})
 
 			// 挂载后置探针中间件记录重写后的 URL Path
 			server.Use(func(c *gin.Context) {

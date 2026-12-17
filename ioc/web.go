@@ -58,50 +58,30 @@ func InitGinWebServer(sp session.Provider, listener net.Listener, mdls []gin.Han
 		ctx.Next()
 	})
 	server.Use(mdls...)
+	server.Use(idphdl.ProtocolPathMiddleware())
 
-	// 1. 注册公开路由 (无鉴权，天然隔离不经过 Audit 中间件)
-	userHdl.PublicRoutes(server.Engine)
-	policyHdl.PublicRoutes(server.Engine)
-	tenantHdl.PublicRoutes(server.Engine)
-	permissionHdl.PublicRoutes(server.Engine)
-	identitySourceHdl.PublicRoutes(server.Engine)
-	invitationHdl.PublicRoutes(server.Engine)
-	discoveryHdl.PublicRoutes(server.Engine)
-	auditHdl.PublicRoutes(server.Engine)
-	idpHdl.PublicRoutes(server.Engine)
-
-	// 续期必须在吊销校验之后，并与索引有效期同步。
-	server.Use(sessionx.Authenticate(sp, 30*time.Minute))
-
-	// 2.1 租户身份构建
-	server.Use(tenancyBuilder.Build())
-
-	// 2.2 统一操作与工作空间确立审计 (支持配置化动态控制审计动作与黑名单)
-	server.Use(middleware.Audit(auditProd, InitAuditMatcher(InitAuditConfig()), routes))
-
-	// 3. 基础权限层：仅需登录即可访问的私有接口 (如获取菜单)
-	permissionHdl.IdentityRoutes(server.Engine)
-	userHdl.IdentityRoutes(routes)
-	tenantHdl.IdentityRoutes(routes)
-	invitationHdl.IdentityRoutes(server.Engine)
-
-	// 4. API 业务鉴权层：基于 RBAC/OPA 的细粒度权限校验
-	private := routes.ProtectedGroup("", middleware.CheckPermissionWithRoutes(permSvc, routes))
-
-	// 5. 注册业务私有路由 (必须通过 OPA 判定)
-	userHdl.PrivateRoutes(private)
-	policyHdl.PrivateRoutes(private)
-	tenantHdl.PrivateRoutes(private)
-	roleHdl.PrivateRoutes(private)
-	deptHdl.PrivateRoutes(private)
-	groupHdl.PrivateRoutes(private)
-	permissionHdl.PrivateRoutes(private)
-	identitySourceHdl.PrivateRoutes(private)
-	invitationHdl.PrivateRoutes(private)
-	discoveryHdl.PrivateRoutes(private)
-	auditHdl.PrivateRoutes(private)
-	idpHdl.PrivateRoutes(private)
-	routes.Seal()
+	routes.Mount(
+		capability.MountOptions{
+			Identity: []gin.HandlerFunc{
+				sessionx.Authenticate(sp, 30*time.Minute),
+				tenancyBuilder.Build(),
+				pkgmiddleware.TenantOverride(routes),
+				middleware.Audit(auditProd, InitAuditMatcher(InitAuditConfig()), routes),
+			},
+			Authorize: []gin.HandlerFunc{
+				middleware.CheckPermissionWithRoutes(permSvc, routes),
+			},
+			// Gin 原先通过全局中间件为未匹配的请求执行身份链，分组后显式保留这个行为。
+			IncludeUnmatchedIdentity: true,
+		},
+		func(r *capability.Routes) {
+			r.MountHandlers(
+				userHdl, policyHdl, tenantHdl, permissionHdl,
+				roleHdl, deptHdl, groupHdl, identitySourceHdl,
+				invitationHdl, discoveryHdl, auditHdl, idpHdl,
+			)
+		},
+	)
 
 	return &WebServer{Component: server, Routes: routes}
 }

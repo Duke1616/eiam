@@ -13,6 +13,7 @@ import (
 	casmocks "github.com/Duke1616/eiam/internal/service/idp/cas/mocks"
 	idpmocks "github.com/Duke1616/eiam/internal/service/idp/mocks"
 	"github.com/Duke1616/eiam/pkg/sessionx"
+	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/ecodeclub/ginx/session"
 	"github.com/gin-gonic/gin"
 	"github.com/stretchr/testify/assert"
@@ -61,7 +62,9 @@ func (s *CasHandlerTestSuite) SetupTest() {
 	})
 
 	hdl := NewHandler(s.appSvc, nil, s.casSvc, nil)
-	hdl.PublicRoutes(engine)
+	capability.Mount(engine, capability.MountOptions{}, func(r *capability.Routes) {
+		r.MountHandlers(hdl)
+	})
 	s.server = engine
 }
 

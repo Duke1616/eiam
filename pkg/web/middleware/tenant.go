@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Duke1616/eiam/pkg/ctxutil"
+	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/ecodeclub/ginx"
 	"github.com/ecodeclub/ginx/session"
 	"github.com/gin-gonic/gin"
@@ -81,16 +82,25 @@ func isTenantExemptPath(path string) bool {
 		path == "/api/invitation/accept"
 }
 
-// WithTenantOverride 路由级跨租户数据上下文覆写 (仅限系统管理员)
-// 从 X-Active-Tenant-ID Header 读取目标租户，若与当前会话租户不同则覆写执行上下文
-func WithTenantOverride(h gin.HandlerFunc) gin.HandlerFunc {
+// TenantOverride 路由级跨租户数据上下文覆写中间件 (仅限系统管理员)。
+// 仅对声明了 .TenantOverride() 的路由生效，从 X-Active-Tenant-ID Header 读取目标租户并覆写执行上下文。
+func TenantOverride(routes *capability.RouteRegistry) gin.HandlerFunc {
+	if routes == nil {
+		panic("跨租户覆写中间件需要能力路由注册表")
+	}
 	return func(ctx *gin.Context) {
+		info, ok := routes.LookupRequest(ctx)
+		if !ok || !info.TenantOverride {
+			ctx.Next()
+			return
+		}
+
 		originTid := ctxutil.GetOriginTenantID(ctx.Request.Context()).Int64()
 		targetTid := ExtractTargetTid(ctx)
 
 		// 无需覆写直接放行
 		if targetTid <= 0 || targetTid == originTid {
-			h(ctx)
+			ctx.Next()
 			return
 		}
 
@@ -105,7 +115,7 @@ func WithTenantOverride(h gin.HandlerFunc) gin.HandlerFunc {
 
 		// 超管授权通过：覆写执行租户 tenant_id，保留身份租户 origin_tenant_id
 		ctx.Request = ctx.Request.WithContext(ctxutil.WithTenantID(ctx.Request.Context(), targetTid))
-		h(ctx)
+		ctx.Next()
 	}
 }
 
@@ -120,19 +130,4 @@ func ExtractTargetTid(ctx *gin.Context) int64 {
 		return 0
 	}
 	return tid
-}
-
-// WTO 封装 ginx.W，自动注入 WithTenantOverride 拦截逻辑 (Without Request + Tenant Override)
-func WTO(h func(*ginx.Context) (ginx.Result, error)) gin.HandlerFunc {
-	return WithTenantOverride(ginx.W(h))
-}
-
-// BTO 封装 ginx.B，自动注入 WithTenantOverride 拦截逻辑 (Bind Request + Tenant Override)
-func BTO[T any](h func(*ginx.Context, T) (ginx.Result, error)) gin.HandlerFunc {
-	return WithTenantOverride(ginx.B(h))
-}
-
-// BSTO 封装 ginx.BS，自动注入 WithTenantOverride 拦截逻辑 (Bind + Session + Tenant Override)
-func BSTO[T any](h func(*ginx.Context, T, session.Session) (ginx.Result, error)) gin.HandlerFunc {
-	return WithTenantOverride(ginx.BS(h))
 }

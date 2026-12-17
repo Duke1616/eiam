@@ -21,11 +21,11 @@ type TestReq struct {
 	Code string ` + "`" + `json:"code"` + "`" + `
 }
 
-func (h *Handler) Routes(server *gin.Engine) {
+func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
 	g := server.Group("/api/demo")
-	g.POST("/test", ginx.B[TestReq](h.Test), h.Define("测试端点", "test").Route())
-	g.GET("/info", h.Define("查看信息", "info").Bind(ginx.W(h.Info)))
-	g.DELETE("/delete/:id", h.Define("删除项目", "delete").Bind(ginx.W(h.Delete)))
+	g.POST("/test", "test", "测试端点", ginx.B[TestReq](h.Test)).Needs("get")
+	g.Sub("sub", "子模块").GET("/info", "info", "查看信息", ginx.W(h.Info))
+	g.DELETE("/delete/:id", "delete", "删除项目", ginx.W(h.Delete)).Name("删除指定项目")
 }
 `
 	srcFile := filepath.Join(tempDir, "handler.go")

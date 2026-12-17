@@ -16,6 +16,7 @@ import (
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/Duke1616/eiam/pkg/pbac"
 	"github.com/Duke1616/eiam/pkg/sessionx"
+	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/ecodeclub/ginx"
 	"github.com/ecodeclub/ginx/session"
 	"github.com/gin-gonic/gin"
@@ -123,9 +124,10 @@ func TestHandler_CheckLoginAndPolicyWithPersonalToken(t *testing.T) {
 		c.Request.Header.Set("X-Eiam-Token", "eiam_pat_demo_secret")
 
 		res, err := h.CheckPolicy(&ginx.Context{Context: c}, CheckPolicyReq{
-			Service: "etask",
-			Method:  "POST",
-			Path:    "/api/tickets",
+			IncludeIdentity: true,
+			Service:         "etask",
+			Method:          "POST",
+			Path:            "/api/tickets",
 		})
 		require.NoError(t, err)
 		assert.Equal(t, 0, res.Code)
@@ -134,6 +136,7 @@ func TestHandler_CheckLoginAndPolicyWithPersonalToken(t *testing.T) {
 		require.True(t, ok)
 		assert.True(t, resp.Allowed)
 		assert.True(t, resp.Audit)
+		assert.Equal(t, &VerifiedIdentity{UID: 42, TenantID: "1001", Username: "zhangsan"}, resp.Identity)
 	})
 }
 
@@ -235,7 +238,9 @@ func TestPublicPermissionRoutesRejectRevokedSession(t *testing.T) {
 	sessionx.SetDefaultTracker(revokedSessionTracker{})
 
 	router := gin.New()
-	(&Handler{}).PublicRoutes(router)
+	capability.Mount(router, capability.MountOptions{}, func(r *capability.Routes) {
+		r.MountHandlers(NewHandler(nil, nil, nil))
+	})
 	for _, tc := range []struct{ path, body string }{
 		{"/api/permission/check_login", ""},
 		{"/api/permission/check_policy", `{"service":"iam","method":"GET","path":"/api/user"}`},

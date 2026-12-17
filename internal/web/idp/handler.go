@@ -49,12 +49,9 @@ func NewHandler(appSvc idpsvc.IService, svc oidcsvc.IOidcService, casSvc cassvc.
 	}
 }
 
-// PublicRoutes 注册公开的标准身份协议端点 (OIDC, CAS, SAML 与 Consent 交互)
-func (h *Handler) PublicRoutes(server *gin.Engine) {
-	// 透明兼容微服务网关/前端反向代理（如通过 /api/iam 统一转发并 rewrite 为 /api 的场景）。
-	// 架构权衡：避免在 Gin 中将所有协议路由重复注册两遍（保持 Radix 路由树的单份与纯粹），
-	// 仅在请求命中标准身份协议前缀时内部透明剥离 /api 前缀，直接流转至根路由。
-	server.Use(func(c *gin.Context) {
+// ProtocolPathMiddleware 保留网关转发时标准协议路径的前缀处理。
+func ProtocolPathMiddleware() gin.HandlerFunc {
+	return func(c *gin.Context) {
 		p := c.Request.URL.Path
 		if strings.HasPrefix(p, "/api/.well-known") ||
 			strings.HasPrefix(p, "/api/oauth") ||
@@ -63,14 +60,29 @@ func (h *Handler) PublicRoutes(server *gin.Engine) {
 			c.Request.URL.Path = strings.TrimPrefix(p, "/api")
 		}
 		c.Next()
-	})
+	}
+}
 
-	// 1. 标准协议端点 (遵循 RFC / 官方协议标准注册在根路径，仅维护单份路由树)
-	h.registerProtocolRoutes(&server.RouterGroup)
-
-	// 2. 用户授权确认交互端点 (Consent Flow，供前端应用管理交互调用)
+// PublicRoutes 注册公开的标准身份协议端点和前端授权确认入口。
+func (h *Handler) PublicRoutes(server gin.IRouter) {
+	h.registerProtocolRoutes(server.Group(""))
 	server.GET("/api/idp/consent", h.GetConsent)
 	server.POST("/api/idp/consent", h.ConfirmConsent)
+}
+
+// PrivateRoutes 注册租户管理员的应用管理接口 (需要登录态与鉴权保护)。
+func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
+	app := server.Group("/api/idp/application")
+	app.POST("/create", "create", "创建接入应用", ginx.BS[CreateApplicationReq](h.CreateApplication))
+	app.POST("/update", "update", "更新接入应用", ginx.B[UpdateApplicationReq](h.UpdateApplication))
+	app.POST("/reset_secret/:id", "reset_secret", "重置应用密钥", ginx.W(h.ResetApplicationSecret))
+	app.POST("/list", "list", "接入应用列表", ginx.BS[ListApplicationReq](h.ListApplications))
+	app.DELETE("/delete/:id", "delete", "删除接入应用", ginx.W(h.DeleteApplication))
+	app.GET("/detail/:id", "detail", "接入应用详情", ginx.W(h.GetApplicationDetail))
+
+	saml := server.Group("/api/idp/saml")
+	saml.GET("/descriptor", "saml_descriptor", "获取SAML接入描述符", ginx.W(h.SamlDescriptor))
+	saml.POST("/certificate/rotate", "saml_rotate_cert", "轮换SAML证书", ginx.B[RotateCertificateReq](h.SamlRotateCertificate))
 }
 
 func (h *Handler) registerProtocolRoutes(rg *gin.RouterGroup) {
@@ -119,36 +131,7 @@ func (h *Handler) registerProtocolRoutes(rg *gin.RouterGroup) {
 	rg.GET("/saml/login/:id", h.SamlIdPInitiatedLogin)
 }
 
-// PrivateRoutes 注册租户管理员的应用管理接口 (需要登录态与鉴权保护)
-func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
-	g := server.Group("/api/idp/application")
-	g.POST("/create", ginx.BS[CreateApplicationReq](h.CreateApplication),
-		h.Define("创建接入应用", "create").Route(),
-	)
-	g.POST("/update", ginx.B[UpdateApplicationReq](h.UpdateApplication),
-		h.Define("更新接入应用", "update").Route(),
-	)
-	g.POST("/reset_secret/:id", ginx.W(h.ResetApplicationSecret),
-		h.Define("重置应用密钥", "reset_secret").Route(),
-	)
-	g.POST("/list", ginx.BS[ListApplicationReq](h.ListApplications),
-		h.Define("接入应用列表", "list").Route(),
-	)
-	g.DELETE("/delete/:id", ginx.W(h.DeleteApplication),
-		h.Define("删除接入应用", "delete").Route(),
-	)
-	g.GET("/detail/:id", ginx.W(h.GetApplicationDetail),
-		h.Define("接入应用详情", "detail").Route(),
-	)
 
-	samlGroup := server.Group("/api/idp/saml")
-	samlGroup.GET("/descriptor", ginx.W(h.SamlDescriptor),
-		h.Define("获取SAML接入描述符", "saml_descriptor").Route(),
-	)
-	samlGroup.POST("/certificate/rotate", ginx.B[RotateCertificateReq](h.SamlRotateCertificate),
-		h.Define("轮换SAML证书", "saml_rotate_cert").Route(),
-	)
-}
 
 // --- OIDC 标准协议端点实现 ---
 

@@ -21,32 +21,20 @@ func NewHandler(svc idsvc.IService) *Handler {
 	}
 }
 
-func (h *Handler) PublicRoutes(server *gin.Engine) {
+func (h *Handler) PublicRoutes(server gin.IRouter) {
 	g := server.Group("/api/identity_source")
 	g.GET("/enabled_providers", ginx.W(h.EnabledProviders))
 }
 
-func (h *Handler) PrivateRoutes(server *capability.RouteGroup) {
+func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
 	g := server.Group("/api/identity_source")
 
-	g.POST("/save", ginx.B[SaveIdentitySourceReq](h.Save),
-		h.Define("保存身份源", "save").Route(),
-	)
-	g.POST("/list", ginx.W(h.List),
-		h.Define("身份源列表", "view").Route(),
-	)
-	g.DELETE("/delete/:id", ginx.W(h.Delete),
-		h.Define("删除身份源", "delete").Route(),
-	)
-	g.GET("/detail/:id", ginx.W(h.Detail),
-		h.Define("身份源详情", "detail").Route(),
-	)
-	g.POST("/test", ginx.B[SaveIdentitySourceReq](h.Test),
-		h.Define("测试身份源连接", "test").Route(),
-	)
-	g.POST("/toggle/:id", ginx.W(h.ToggleEnabled),
-		h.Define("切换启用状态", "toggle").Route(),
-	)
+	g.POST("/save", "save", "保存身份源", ginx.B[SaveIdentitySourceReq](h.Save))
+	g.POST("/list", "view", "身份源列表", ginx.W(h.List))
+	g.DELETE("/delete/:id", "delete", "删除身份源", ginx.W(h.Delete))
+	g.GET("/detail/:id", "detail", "身份源详情", ginx.W(h.Detail))
+	g.POST("/test", "test", "测试身份源连接", ginx.B[SaveIdentitySourceReq](h.Test))
+	g.POST("/toggle/:id", "toggle", "切换启用状态", ginx.W(h.ToggleEnabled))
 }
 
 // Save 保存身份源配置

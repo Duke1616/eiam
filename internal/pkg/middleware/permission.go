@@ -4,7 +4,6 @@ import (
 	"errors"
 	"log"
 	"net/http"
-	"reflect"
 
 	"github.com/Duke1616/eiam/internal/errs"
 	"github.com/Duke1616/eiam/internal/service/permission"
@@ -15,21 +14,12 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-// CheckPermission 内部鉴权中间件
-// 用于 EIAM 自身服务的 API 权限校验
-func CheckPermission(svc permission.IPermissionService) gin.HandlerFunc {
-	return checkPermission(svc, legacyResourceInfo, false)
-}
-
+// CheckPermissionWithRoutes 内部鉴权中间件（基于封存后的能力路由注册表）
 func CheckPermissionWithRoutes(svc permission.IPermissionService, routes *capability.RouteRegistry) gin.HandlerFunc {
 	if routes == nil {
 		panic("鉴权中间件需要能力路由注册表")
 	}
 	return checkPermission(svc, routes.LookupRequest, true)
-}
-
-func legacyResourceInfo(ctx *gin.Context) (capability.ResourceInfo, bool) {
-	return capability.GetResourceInfo(reflect.ValueOf(ctx.Handler()).Pointer())
 }
 
 func checkPermission(svc permission.IPermissionService, lookup func(*gin.Context) (capability.ResourceInfo, bool), requireBinding bool) gin.HandlerFunc {

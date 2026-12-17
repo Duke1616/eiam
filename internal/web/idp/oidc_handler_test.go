@@ -19,6 +19,7 @@ import (
 	oidcsvc "github.com/Duke1616/eiam/internal/service/idp/oidc"
 	oidcmocks "github.com/Duke1616/eiam/internal/service/idp/oidc/mocks"
 	"github.com/Duke1616/eiam/pkg/sessionx"
+	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/ecodeclub/ginx/gctx"
 	"github.com/ecodeclub/ginx/session"
 	"github.com/gin-gonic/gin"
@@ -81,7 +82,9 @@ func (s *OIDCHandlerTestSuite) SetupTest() {
 	})
 
 	hdl := NewHandler(s.appSvc, s.svc, nil, nil)
-	hdl.PublicRoutes(engine)
+	capability.Mount(engine, capability.MountOptions{}, func(r *capability.Routes) {
+		r.MountHandlers(hdl)
+	})
 	s.server = engine
 }
 

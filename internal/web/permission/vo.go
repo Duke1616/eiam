@@ -49,18 +49,27 @@ type AttachPolicyReq struct {
 }
 
 type CheckPolicyReq struct {
-	RequireBinding bool   `json:"require_binding,omitempty"`
-	Service        string `json:"service"`
-	Path           string `json:"path"`
-	Method         string `json:"method"`
+	IncludeIdentity bool   `json:"include_identity,omitempty"`
+	RequireBinding  bool   `json:"require_binding,omitempty"`
+	Service         string `json:"service"`
+	Path            string `json:"path"`
+	Method          string `json:"method"`
 }
 
 type AuthorizeResult = pbac.Decision
 
+// VerifiedIdentity 是 EIAM 从请求凭据解析出的真实身份。
+type VerifiedIdentity struct {
+	UID      int64  `json:"uid"`
+	TenantID string `json:"tenant_id"`
+	Username string `json:"username"`
+}
+
 // CheckPolicyResp 统一权限判定与审计指令响应体
 type CheckPolicyResp struct {
 	pbac.Decision
-	Audit bool `json:"audit"`
+	Audit    bool              `json:"audit"`
+	Identity *VerifiedIdentity `json:"identity,omitempty"`
 }
 
 type Menu struct {

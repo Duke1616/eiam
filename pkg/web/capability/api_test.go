@@ -13,8 +13,6 @@ import (
 
 func setupTest() {
 	gin.SetMode(gin.TestMode)
-	ResetGlobalRegistries()
-	ResetRuntimeRegistry()
 }
 
 func TestCollectorCollect(t *testing.T) {
@@ -29,11 +27,13 @@ func TestCollectorCollect(t *testing.T) {
 			name: "PrefixAndSource: 带有 source 与 apiPathPrefix 的扫描收集",
 			setupRouter: func(engine *gin.Engine) []SyncOption {
 				reg := NewRegistry("cmdb", "ssh", "SSH")
-				engine.POST("/sftp/delete", reg.Capability("删除文件", "sftp_delete").Handle(func(ctx *gin.Context) {
-					ctx.Status(http.StatusNoContent)
-				}))
+				routes := Mount(engine, MountOptions{}, func(r *Routes) {
+					r.Protected(reg).POST("/sftp/delete", "sftp_delete", "删除文件", func(ctx *gin.Context) {
+						ctx.Status(http.StatusNoContent)
+					})
+				})
 				return []SyncOption{
-					WithRouter(engine),
+					WithRouteRegistry(routes),
 					WithSource("builtin.ssh"),
 					WithAPIPathPrefix("/api/plugin-runtime/builtin.ssh"),
 				}
@@ -57,12 +57,12 @@ func TestCollectorCollect(t *testing.T) {
 						Values: []pbac.Operand{pbac.Ref(pbac.PrincipalUsername)},
 					}},
 				}
-				engine.POST("/history", registry.Capability("历史工单", "history").
-					AccessScope(pbac.FilterProfile("ticket_history.v1"), preset).
-					Handle(func(ctx *gin.Context) {
+				routes := Mount(engine, MountOptions{}, func(r *Routes) {
+					r.Protected(registry).POST("/history", "history", "历史工单", func(ctx *gin.Context) {
 						ctx.Status(http.StatusNoContent)
-					}))
-				return []SyncOption{WithRouter(engine)}
+					}).AccessScope(pbac.FilterProfile("ticket_history.v1"), preset)
+				})
+				return []SyncOption{WithRouteRegistry(routes)}
 			},
 			expectedSvc: "ticket",
 			verify: func(t *testing.T, req SyncRequest) {
@@ -91,11 +91,14 @@ func TestCollectorCollect(t *testing.T) {
 					Needs("iam:dept:view")
 
 				// 2. 多个物理 API 干净挂载
-				engine.POST("/api/user/list", view.Bind(h1))
-				engine.GET("/api/user/detail", view.BindNamed("用户详情", h2))
-				engine.GET("/api/user/options", view.BindNamed("用户字典", h3))
+				routes := Mount(engine, MountOptions{}, func(r *Routes) {
+					g := r.Authorized()
+					g.POST("/api/user/list", h1, view.Route())
+					g.GET("/api/user/detail", h2, view.Route(WithName("用户详情")))
+					g.GET("/api/user/options", h3, view.Route(WithName("用户字典")))
+				})
 
-				return []SyncOption{WithRouter(engine)}
+				return []SyncOption{WithRouteRegistry(routes)}
 			},
 			expectedSvc: "iam",
 			verify: func(t *testing.T, req SyncRequest) {
@@ -129,12 +132,15 @@ func TestCollectorCollect(t *testing.T) {
 				h1 := func(ctx *gin.Context) { ctx.Status(http.StatusOK) }
 				h2 := func(ctx *gin.Context) { ctx.Status(http.StatusOK) }
 
-				// 主接口声明 "用户列表"
-				engine.POST("/api/user/list", reg.Capability("用户列表", "view").Handle(h1))
-				// 附属接口复用 view，自命名 "用户详情"
-				engine.GET("/api/user/detail", reg.Attach("用户详情", "view").Handle(h2))
+				routes := Mount(engine, MountOptions{}, func(r *Routes) {
+					g := r.Authorized()
+					// 主接口声明 "用户列表"
+					g.POST("/api/user/list", h1, reg.Define("用户列表", "view").Route())
+					// 附属接口复用 view，自命名 "用户详情"
+					g.GET("/api/user/detail", h2, reg.Define("用户详情", "view").Route(WithName("用户详情")))
+				})
 
-				return []SyncOption{WithRouter(engine)}
+				return []SyncOption{WithRouteRegistry(routes)}
 			},
 			expectedSvc: "iam",
 			verify: func(t *testing.T, req SyncRequest) {
@@ -168,10 +174,12 @@ func TestCollectorCollect(t *testing.T) {
 				h1 := func(ctx *gin.Context) { ctx.Status(http.StatusOK) }
 				h2 := func(ctx *gin.Context) { ctx.Status(http.StatusOK) }
 
-				engine.POST("/api/version/list", versionReg.Capability("版本列表", "view").Handle(h1))
-				engine.POST("/api/project/list", projectReg.Capability("项目列表", "view").Handle(h2))
+				routes := Mount(engine, MountOptions{}, func(r *Routes) {
+					r.Protected(versionReg).POST("/api/version/list", "view", "版本列表", h1)
+					r.Protected(projectReg).POST("/api/project/list", "view", "项目列表", h2)
+				})
 
-				return []SyncOption{WithRouter(engine)}
+				return []SyncOption{WithRouteRegistry(routes)}
 			},
 			expectedSvc: "task",
 			verify: func(t *testing.T, req SyncRequest) {
@@ -218,10 +226,10 @@ func TestDuplicateCapabilityDefense(t *testing.T) {
 		expectedName string
 	}{
 		{
-			name: "手误多次调用 Capability 时，保留首次声明的权限名称",
+			name: "手误多次调用 Define 时，保留首次声明的权限名称",
 			operations: func(reg IRegistry) {
-				reg.Capability("模型主列表", "view")
-				reg.Capability("模型辅助列表", "view")
+				reg.Define("模型主列表", "view")
+				reg.Define("模型辅助列表", "view")
 			},
 			expectedCode: "cmdb:model:view",
 			expectedName: "模型主列表",
@@ -229,8 +237,8 @@ func TestDuplicateCapabilityDefense(t *testing.T) {
 		{
 			name: "首次声明无分组，后声明携带分组时自动增量补充",
 			operations: func(reg IRegistry) {
-				reg.Capability("资产列表", "view")
-				reg.Capability("资产辅助", "view").Group("资产管理")
+				reg.Define("资产列表", "view")
+				reg.Define("资产辅助", "view").Group("资产管理")
 			},
 			expectedCode: "cmdb:model:view",
 			expectedName: "资产列表",

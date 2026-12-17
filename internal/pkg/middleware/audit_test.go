@@ -107,38 +107,28 @@ func TestAuditMiddleware_Exclusion(t *testing.T) {
 	builder := NewAuditBuilder(&mockProducer{}, matcher).WithRecorder(rec)
 
 	engine := gin.New()
-	engine.Use(builder.Build())
+	routes := capability.NewRouteRegistry(engine)
+	engine.Use(builder.build(routes.LookupRequest))
 
-	// 1. 普通需审计写接口 (未声明 NoAudit，应正常记录)
-	engine.POST("/api/test/create", reg.Define("创建资源", "create").
-		Bind(func(c *gin.Context) {
+	routes.Mount(capability.MountOptions{}, func(r *capability.Routes) {
+		priv := r.Protected(reg, "/api")
+		// 1. 普通需审计写接口 (未声明 NoAudit，应正常记录)
+		priv.POST("/test/create", "create", "创建资源", func(c *gin.Context) {
 			c.Status(http.StatusOK)
-		}),
-	)
-
-	// 2. 核心验证：租户切换接口仅通过代码级 NoAudit() 声明免审，无需任何 config 配置
-	engine.POST("/api/tenant/switch", reg.Define("切换租户空间", "switch").
-		NoAudit().
-		Bind(func(c *gin.Context) {
+		})
+		// 2. 核心验证：租户切换接口仅通过代码级 NoAudit() 声明免审，无需任何 config 配置
+		priv.POST("/tenant/switch", "switch", "切换租户空间", func(c *gin.Context) {
 			c.Status(http.StatusOK)
-		}),
-	)
-
-	// 3. 自定义业务通过 Route(WithNoAudit()) 显式免审
-	engine.POST("/api/custom/ping", reg.Define("内部心跳", "ping").
-		Route(capability.WithNoAudit()).
-		Handle(func(c *gin.Context) {
+		}).NoAudit()
+		// 3. 自定义业务通过 NoAudit() 显式免审
+		priv.POST("/custom/ping", "ping", "内部心跳", func(c *gin.Context) {
 			c.Status(http.StatusOK)
-		}),
-	)
-
-	// 4. 退出登录接口免操作审计
-	engine.POST("/api/user/logout", reg.Define("退出登录", "logout").
-		NoAudit().
-		Bind(func(c *gin.Context) {
+		}).NoAudit()
+		// 4. 退出登录接口免操作审计
+		priv.POST("/user/logout", "logout", "退出登录", func(c *gin.Context) {
 			c.Status(http.StatusOK)
-		}),
-	)
+		}).NoAudit()
+	})
 
 	testCases := []struct {
 		name          string

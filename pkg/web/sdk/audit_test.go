@@ -5,12 +5,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"reflect"
 	"sync"
 	"testing"
 	"time"
 
-	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/Duke1616/eiam/pkg/pbac"
 	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/gin-gonic/gin"
@@ -40,7 +38,8 @@ func TestCheckPolicy_TransparentAuditEnforcement(t *testing.T) {
 					Decision: pbac.Decision{
 						Allowed: true,
 					},
-					Audit: true,
+					Audit:    true,
+					Identity: &checkLoginResp{Uid: "666", TenantID: "888", Username: "alice"},
 				},
 			})
 		case "/api/audit/batch":
@@ -62,28 +61,15 @@ func TestCheckPolicy_TransparentAuditEnforcement(t *testing.T) {
 	}))
 	defer server.Close()
 
-	// 2. 模拟微服务注册 capability 资产
-	ptr := reflect.ValueOf(dummyHostCreateHandler).Pointer()
-	capability.DefaultRuntime().Register(ptr, capability.ResourceInfo{
-		Service: "ecmdb",
-		Group:   "host",
-		Code:    "CREATE_HOST",
-		Name:    "新建CMDB主机",
-	})
-
-	// 3. 微服务无感初始化 SDK 并挂载 CheckPolicy
+	// 2. 初始化 SDK 并通过 MountRoutes 注册受控路由
 	sdk := NewSDKWithURL(server.URL)
 	defer sdk.Close()
 
 	r := gin.New()
-	// 注入模拟登录上下文
-	r.Use(func(c *gin.Context) {
-		c.Request = c.Request.WithContext(ctxutil.WithUserAndTenant(c.Request.Context(), 666, 888))
-		c.Next()
+	reg := capability.NewRegistry("ecmdb", "host", "host")
+	sdk.MountRoutes(r, func(routes *Routes) {
+		routes.Protected(reg).POST("/api/v1/host/create", "CREATE_HOST", "新建CMDB主机", dummyHostCreateHandler)
 	})
-	r.Use(sdk.CheckPolicy())
-
-	r.POST("/api/v1/host/create", dummyHostCreateHandler)
 
 	// 4. 客户端发起写请求
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/host/create?env=prod", nil)
@@ -105,7 +91,7 @@ func TestCheckPolicy_TransparentAuditEnforcement(t *testing.T) {
 	assert.Equal(t, int64(888), record.TenantID)
 	assert.Equal(t, int64(666), record.OperatorID)
 	assert.Equal(t, "host", record.Module)
-	assert.Equal(t, "CREATE_HOST", record.Action)
+	assert.Equal(t, "ecmdb:host:CREATE_HOST", record.Action)
 	assert.Equal(t, "新建CMDB主机", record.ResourceName)
 	assert.Equal(t, "urn:iam:api:ecmdb:post:/api/v1/host/create", record.ResourceURN)
 	assert.Equal(t, "SUCCESS", record.Status)
