@@ -3,6 +3,7 @@ package capability
 import (
 	"fmt"
 	"net/http"
+	"reflect"
 
 	"github.com/gin-gonic/gin"
 )
@@ -144,8 +145,8 @@ type PrivateRouteHandler interface {
 // Handler 只需按需实现对应接口，无需编写空方法，也无需在 ioc 中重复点名。
 func (r *Routes) MountHandlers(handlers ...any) {
 	for _, h := range handlers {
-		if h == nil {
-			panic("路由处理器不能为空")
+		if isNilHandler(h) {
+			panic(fmt.Sprintf("%T 路由处理器为 nil（未装配），请检查依赖注入或条件挂载分支", h))
 		}
 		matched := false
 		if pub, ok := h.(PublicRouteHandler); ok {
@@ -163,6 +164,21 @@ func (r *Routes) MountHandlers(handlers ...any) {
 		if !matched {
 			panic(fmt.Sprintf("%T 未实现任何路由注册接口 (PublicRoutes/IdentityRoutes/PrivateRoutes)", h))
 		}
+	}
+}
+
+// isNilHandler 识别类型化 nil：接口里的 nil 指针与 nil 不相等，放过去只会在方法体内炸成
+// 运行期方法调用错误，丢失"哪个处理器没装配"这条定位信息。
+func isNilHandler(h any) bool {
+	if h == nil {
+		return true
+	}
+	v := reflect.ValueOf(h)
+	switch v.Kind() {
+	case reflect.Pointer, reflect.Interface, reflect.Func, reflect.Map, reflect.Slice, reflect.Chan:
+		return v.IsNil()
+	default:
+		return false
 	}
 }
 

@@ -1,6 +1,7 @@
 package capability
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -157,6 +158,32 @@ func TestMountHandlers(t *testing.T) {
 			r.MountHandlers(struct{}{})
 		})
 	})
+}
+
+func TestMountHandlers_RejectsNilHandler(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	var unassembled *mockPrivHandler
+
+	testCases := []struct {
+		name    string
+		handler any
+		want    string
+	}{
+		{"未装配的指针处理器", unassembled, "*capability.mockPrivHandler 路由处理器为 nil"},
+		{"无类型 nil", nil, "<nil> 路由处理器为 nil"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			defer func() {
+				panicked := recover()
+				require.NotNil(t, panicked, "nil 处理器必须启动即失败")
+				require.Contains(t, fmt.Sprint(panicked), tc.want)
+			}()
+			Mount(gin.New(), MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *Routes) {
+				r.MountHandlers(tc.handler)
+			})
+		})
+	}
 }
 
 func TestMountRejectsMissingMiddleware(t *testing.T) {
