@@ -30,7 +30,6 @@ func TestRoleRepository_GetByCode(t *testing.T) {
 				d := daomocks.NewMockIRoleDAO(ctrl)
 				c := cachemocks.NewMockIRoleCache(ctrl)
 
-				c.EXPECT().Snapshot(gomock.Any(), int64(100)).Return(c, nil)
 				c.EXPECT().GetRoleByCode(gomock.Any(), int64(100), "admin").
 					Return(domain.Role{
 						ID:   1,
@@ -55,7 +54,6 @@ func TestRoleRepository_GetByCode(t *testing.T) {
 				c := cachemocks.NewMockIRoleCache(ctrl)
 
 				// 缓存未命中 (hit = false)
-				c.EXPECT().Snapshot(gomock.Any(), int64(100)).Return(c, nil)
 				c.EXPECT().GetRoleByCode(gomock.Any(), int64(100), "editor").
 					Return(domain.Role{}, false, nil)
 
@@ -105,7 +103,6 @@ func TestRoleRepository_GetByCode(t *testing.T) {
 				d := daomocks.NewMockIRoleDAO(ctrl)
 				c := cachemocks.NewMockIRoleCache(ctrl)
 
-				c.EXPECT().Snapshot(gomock.Any(), int64(100)).Return(c, nil)
 				c.EXPECT().GetRoleByCode(gomock.Any(), int64(100), "unknown").
 					Return(domain.Role{}, false, errors.New("redis timeout"))
 
@@ -155,7 +152,6 @@ func TestRoleRepository_ListByIncludeCodes(t *testing.T) {
 				d := daomocks.NewMockIRoleDAO(ctrl)
 				c := cachemocks.NewMockIRoleCache(ctrl)
 
-				c.EXPECT().Snapshot(gomock.Any(), int64(100)).Return(c, nil)
 				c.EXPECT().GetRolesByCodes(gomock.Any(), int64(100), []string{"roleA", "roleB"}).
 					Return(map[string]domain.Role{
 						"roleA": {ID: 1, Code: "roleA", Name: "角色A"},
@@ -178,7 +174,6 @@ func TestRoleRepository_ListByIncludeCodes(t *testing.T) {
 				c := cachemocks.NewMockIRoleCache(ctrl)
 
 				// roleA 命中，roleB 未命中
-				c.EXPECT().Snapshot(gomock.Any(), int64(100)).Return(c, nil)
 				c.EXPECT().GetRolesByCodes(gomock.Any(), int64(100), []string{"roleA", "roleB"}).
 					Return(map[string]domain.Role{
 						"roleA": {ID: 1, Code: "roleA", Name: "角色A"},
@@ -216,7 +211,6 @@ func TestRoleRepository_ListByIncludeCodes(t *testing.T) {
 				c := cachemocks.NewMockIRoleCache(ctrl)
 
 				// 缓存均未命中
-				c.EXPECT().Snapshot(gomock.Any(), int64(100)).Return(c, nil)
 				c.EXPECT().GetRolesByCodes(gomock.Any(), int64(100), []string{"editor"}).
 					Return(map[string]domain.Role{}, []string{"editor"}, nil)
 

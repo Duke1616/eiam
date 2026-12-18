@@ -71,22 +71,10 @@ func (r *policyRepository) CreatePolicy(ctx context.Context, p domain.Policy) (i
 	return r.dao.Insert(ctx, r.toDAO(p))
 }
 
-func (r *policyRepository) policySnapshot(ctx context.Context) cache.IPolicyCache {
-	if r.cache == nil {
-		return nil
-	}
-	snapshot, err := r.cache.Snapshot(ctx)
-	if err != nil {
-		return nil
-	}
-	return snapshot
-}
-
 func (r *policyRepository) GetPolicyByCode(ctx context.Context, code string) (domain.Policy, error) {
 	tid := ctxutil.GetTenantID(ctx).Int64()
-	snapshot := r.policySnapshot(ctx)
-	if snapshot != nil {
-		if p, hit, err := snapshot.GetPolicyByCode(ctx, tid, code); err == nil && hit {
+	if r.cache != nil {
+		if p, hit, err := r.cache.GetPolicyByCode(ctx, tid, code); err == nil && hit {
 			return p, nil
 		}
 	}
@@ -96,8 +84,8 @@ func (r *policyRepository) GetPolicyByCode(ctx context.Context, code string) (do
 		return domain.Policy{}, err
 	}
 	res := r.toDomain(p)
-	if snapshot != nil {
-		_ = snapshot.SetPolicyByCode(ctx, tid, code, res)
+	if r.cache != nil {
+		_ = r.cache.SetPolicyByCode(ctx, tid, code, res)
 	}
 	return res, nil
 }
@@ -225,7 +213,6 @@ func (r *policyRepository) GetAttachedBySubjects(ctx context.Context, subjects [
 	}
 
 	tid := ctxutil.GetTenantID(ctx).Int64()
-	snapshot := r.policySnapshot(ctx)
 
 	// 1. 过滤非法主体并去重
 	validSubjects := lo.UniqBy(lo.Filter(subjects, func(s domain.Subject, _ int) bool {
@@ -238,8 +225,8 @@ func (r *policyRepository) GetAttachedBySubjects(ctx context.Context, subjects [
 	var missingSubjects []domain.Subject
 
 	// 2. 第一阶段：使用 MGET 批量从主体挂载关系缓存中获取 codes，避免 N 次串行 Redis RTT
-	if snapshot != nil {
-		hitMap, missSubs, cacheErr := snapshot.BatchGetAttachedCodes(ctx, tid, validSubjects)
+	if r.cache != nil {
+		hitMap, missSubs, cacheErr := r.cache.BatchGetAttachedCodes(ctx, tid, validSubjects)
 		if cacheErr == nil {
 			for urn, codes := range hitMap {
 				subjectCodesMap[urn] = codes
@@ -271,8 +258,8 @@ func (r *policyRepository) GetAttachedBySubjects(ctx context.Context, subjects [
 			subjectCodesMap[urn] = codes
 
 			// 回填挂载关系缓存 (空切片防穿透)
-			if snapshot != nil {
-				_ = snapshot.SetAttachedCodes(ctx, tid, sub.Type, sub.ID, codes)
+			if r.cache != nil {
+				_ = r.cache.SetAttachedCodes(ctx, tid, sub.Type, sub.ID, codes)
 			}
 		}
 	}
@@ -283,7 +270,7 @@ func (r *policyRepository) GetAttachedBySubjects(ctx context.Context, subjects [
 		return map[string][]domain.Policy{}, nil
 	}
 
-	policies, err := r.getPoliciesByCodes(ctx, snapshot, tid, allCodes)
+	policies, err := r.getPoliciesByCodes(ctx, tid, allCodes)
 	if err != nil {
 		return nil, err
 	}
@@ -311,7 +298,7 @@ func (r *policyRepository) GetAttachedBySubjects(ctx context.Context, subjects [
 }
 
 // getPoliciesByCodes 批量获取策略详情 (优先查详情缓存，缺失部分批量查库并回填)
-func (r *policyRepository) getPoliciesByCodes(ctx context.Context, snapshot cache.IPolicyCache, tid int64, codes []string) ([]domain.Policy, error) {
+func (r *policyRepository) getPoliciesByCodes(ctx context.Context, tid int64, codes []string) ([]domain.Policy, error) {
 	if len(codes) == 0 {
 		return nil, nil
 	}
@@ -323,8 +310,8 @@ func (r *policyRepository) getPoliciesByCodes(ctx context.Context, snapshot cach
 		err          error
 	)
 
-	if snapshot != nil {
-		hitMap, missingCodes, err = snapshot.GetPoliciesByCodes(ctx, tid, uniqCodes)
+	if r.cache != nil {
+		hitMap, missingCodes, err = r.cache.GetPoliciesByCodes(ctx, tid, uniqCodes)
 		if err != nil {
 			missingCodes = uniqCodes
 			hitMap = make(map[string]domain.Policy)
@@ -343,8 +330,8 @@ func (r *policyRepository) getPoliciesByCodes(ctx context.Context, snapshot cach
 		for _, p := range dbPolicies {
 			hitMap[p.Code] = p
 		}
-		if snapshot != nil {
-			_ = snapshot.SetPolicies(ctx, tid, dbPolicies)
+		if r.cache != nil {
+			_ = r.cache.SetPolicies(ctx, tid, dbPolicies)
 		}
 	}
 

@@ -91,6 +91,7 @@ type EntityCache[T any] struct {
 	prefix     string              // 业务前缀命名空间，如 "role:detail" 或 "policy:detail"
 	ttl        time.Duration       // 基准 TTL
 	keyFn      func(item T) string // 从实体对象提取唯一标识 Code
+	tenantFn   func(item T) int64  // 可选：提取实体所属租户 ID，用于读取与回填时的租户一致性校验
 	serializer ISerializer[T]      // 可插拔编解码器
 }
 
@@ -103,6 +104,12 @@ func NewEntityCache[T any](client redis.Cmdable, prefix string, ttl time.Duratio
 		keyFn:      keyFn,
 		serializer: &defaultJSONSerializer[T]{},
 	}
+}
+
+// WithTenant 配置实体所属租户提取函数，开启跨租户脏缓存自动拦截
+func (c *EntityCache[T]) WithTenant(fn func(item T) int64) *EntityCache[T] {
+	c.tenantFn = fn
+	return c
 }
 
 // Key 构建带租户隔离的 Redis Key: eiam:<prefix>:<tid>:<code>
@@ -152,12 +159,15 @@ func (c *EntityCache[T]) Get(ctx context.Context, tid int64, code string) (T, bo
 	if err = c.serializer.Unmarshal(val, &res); err != nil {
 		return zero, false, fmt.Errorf("反序列化实体缓存失败: %w", err)
 	}
+	if c.tenantFn != nil && c.tenantFn(res) != tid {
+		return zero, false, nil
+	}
 	return res, true, nil
 }
 
 // Set 缓存单条实体详情
 func (c *EntityCache[T]) Set(ctx context.Context, tid int64, code string, val T) error {
-	if code == "" {
+	if code == "" || (c.tenantFn != nil && c.tenantFn(val) != tid) {
 		return nil
 	}
 
@@ -178,14 +188,18 @@ func (c *EntityCache[T]) Delete(ctx context.Context, tid int64, code string) err
 	return c.client.Del(ctx, c.Key(tid, code)).Err()
 }
 
-// DeleteMulti 批量驱逐多条实体缓存
-func (c *EntityCache[T]) DeleteMulti(ctx context.Context, tid int64, codes []string) error {
-	keys := lo.Uniq(lo.FilterMap(codes, func(code string, _ int) (string, bool) {
+func (c *EntityCache[T]) buildKeys(tid int64, codes []string) []string {
+	return lo.Uniq(lo.FilterMap(codes, func(code string, _ int) (string, bool) {
 		if code == "" {
 			return "", false
 		}
 		return c.Key(tid, code), true
 	}))
+}
+
+// DeleteMulti 批量驱逐多条实体缓存
+func (c *EntityCache[T]) DeleteMulti(ctx context.Context, tid int64, codes []string) error {
+	keys := c.buildKeys(tid, codes)
 	if len(keys) == 0 {
 		return nil
 	}
@@ -225,6 +239,10 @@ func (c *EntityCache[T]) GetMulti(ctx context.Context, tid int64, codes []string
 			missingCodes = append(missingCodes, code)
 			continue
 		}
+		if c.tenantFn != nil && c.tenantFn(item) != tid {
+			missingCodes = append(missingCodes, code)
+			continue
+		}
 		hitMap[code] = item
 	}
 
@@ -239,6 +257,9 @@ func (c *EntityCache[T]) SetMulti(ctx context.Context, tid int64, items []T) err
 
 	pipe := c.client.Pipeline()
 	for _, item := range items {
+		if c.tenantFn != nil && c.tenantFn(item) != tid {
+			continue
+		}
 		code := c.keyFn(item)
 		if code == "" {
 			continue
@@ -249,6 +270,9 @@ func (c *EntityCache[T]) SetMulti(ctx context.Context, tid int64, items []T) err
 		}
 		pipe.Set(ctx, c.Key(tid, code), data, c.JitterTTL())
 	}
+	if pipe.Len() == 0 {
+		return nil
+	}
 	_, err := pipe.Exec(ctx)
 	return err
 }
@@ -256,41 +280,4 @@ func (c *EntityCache[T]) SetMulti(ctx context.Context, tid int64, items []T) err
 // stringToBytes 高性能零拷贝 string 转 []byte
 func stringToBytes(s string) []byte {
 	return unsafe.Slice(unsafe.StringData(s), len(s))
-}
-
-const VERSIONED_FILL_SCRIPT = `
-if (redis.call('GET', KEYS[1]) or '') ~= ARGV[1] then return 0 end
-redis.call('PSETEX',KEYS[2],ARGV[2],ARGV[3])
-return 1`
-
-// 查库期间若发生失效，先前读到的值不能覆盖更新后的状态。
-func (c *EntityCache[T]) fillVersioned(ctx context.Context, tid int64, key, version string, items []T) error {
-	if len(items) == 0 {
-		return nil
-	}
-	pipe := c.client.Pipeline()
-	for _, item := range items {
-		code := c.keyFn(item)
-		if code == "" {
-			continue
-		}
-		raw, err := c.serializer.Marshal(item)
-		if err != nil {
-			return fmt.Errorf("序列化缓存实体: %w", err)
-		}
-		pipe.Eval(ctx, VERSIONED_FILL_SCRIPT, []string{key, c.Key(tid, code)}, version, c.JitterTTL().Milliseconds(), raw)
-	}
-	_, err := pipe.Exec(ctx)
-	return err
-}
-
-func invalidateKeys(ctx context.Context, client redis.Cmdable, generation string, keys []string) error {
-	_, err := client.TxPipelined(ctx, func(p redis.Pipeliner) error {
-		p.Incr(ctx, generation)
-		if len(keys) > 0 {
-			p.Del(ctx, keys...)
-		}
-		return nil
-	})
-	return err
 }

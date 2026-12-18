@@ -29,7 +29,6 @@ func TestPolicyRepository_GetPolicyByCode(t *testing.T) {
 			mock: func(ctrl *gomock.Controller) (dao.IPolicyDAO, cache.IPolicyCache) {
 				d := daomocks.NewMockIPolicyDAO(ctrl)
 				c := cachemocks.NewMockIPolicyCache(ctrl)
-				c.EXPECT().Snapshot(gomock.Any()).Return(c, nil)
 				c.EXPECT().GetPolicyByCode(gomock.Any(), int64(1), "policy-admin").
 					Return(domain.Policy{Code: "policy-admin", Name: "管理员策略"}, true, nil)
 				return d, c
@@ -43,7 +42,6 @@ func TestPolicyRepository_GetPolicyByCode(t *testing.T) {
 			mock: func(ctrl *gomock.Controller) (dao.IPolicyDAO, cache.IPolicyCache) {
 				d := daomocks.NewMockIPolicyDAO(ctrl)
 				c := cachemocks.NewMockIPolicyCache(ctrl)
-				c.EXPECT().Snapshot(gomock.Any()).Return(c, nil)
 				c.EXPECT().GetPolicyByCode(gomock.Any(), int64(1), "policy-editor").
 					Return(domain.Policy{}, false, nil)
 				d.EXPECT().GetByCode(gomock.Any(), "policy-editor").
@@ -103,7 +101,6 @@ func TestPolicyRepository_GetAttachedBySubjects(t *testing.T) {
 				d := daomocks.NewMockIPolicyDAO(ctrl)
 				c := cachemocks.NewMockIPolicyCache(ctrl)
 				// 第一阶段：命中挂载 codes
-				c.EXPECT().Snapshot(gomock.Any()).Return(c, nil)
 				c.EXPECT().BatchGetAttachedCodes(gomock.Any(), int64(1), []domain.Subject{{Type: "role", ID: "alice"}}).
 					Return(map[string][]string{"role:alice": {"p1"}}, nil, nil)
 				// 第二阶段：命中详情缓存
@@ -123,7 +120,6 @@ func TestPolicyRepository_GetAttachedBySubjects(t *testing.T) {
 				d := daomocks.NewMockIPolicyDAO(ctrl)
 				c := cachemocks.NewMockIPolicyCache(ctrl)
 				// 第一阶段：挂载缓存未命中
-				c.EXPECT().Snapshot(gomock.Any()).Return(c, nil)
 				c.EXPECT().BatchGetAttachedCodes(gomock.Any(), int64(1), []domain.Subject{{Type: "user", ID: "bob"}}).
 					Return(map[string][]string{}, []domain.Subject{{Type: "user", ID: "bob"}}, nil)
 				// 查库获取分配关系
@@ -161,7 +157,6 @@ func TestPolicyRepository_GetAttachedBySubjects(t *testing.T) {
 				d := daomocks.NewMockIPolicyDAO(ctrl)
 				c := cachemocks.NewMockIPolicyCache(ctrl)
 				// 第一阶段：挂载缓存依然有效
-				c.EXPECT().Snapshot(gomock.Any()).Return(c, nil)
 				c.EXPECT().BatchGetAttachedCodes(gomock.Any(), int64(1), []domain.Subject{{Type: "role", ID: "admin"}}).
 					Return(map[string][]string{"role:admin": {"p_admin"}}, nil, nil)
 				// 第二阶段：详情缓存因为管理员修改已被淘汰 (missingCodes 包含 p_admin)

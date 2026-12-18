@@ -14,7 +14,6 @@ import (
 	reflect "reflect"
 
 	domain "github.com/Duke1616/eiam/internal/domain"
-	cache "github.com/Duke1616/eiam/internal/repository/cache"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -216,19 +215,4 @@ func (m *MockIPolicyCache) SetPolicyByCode(ctx context.Context, tid int64, code 
 func (mr *MockIPolicyCacheMockRecorder) SetPolicyByCode(ctx, tid, code, p any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetPolicyByCode", reflect.TypeOf((*MockIPolicyCache)(nil).SetPolicyByCode), ctx, tid, code, p)
-}
-
-// Snapshot mocks base method.
-func (m *MockIPolicyCache) Snapshot(ctx context.Context) (cache.IPolicyCache, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Snapshot", ctx)
-	ret0, _ := ret[0].(cache.IPolicyCache)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// Snapshot indicates an expected call of Snapshot.
-func (mr *MockIPolicyCacheMockRecorder) Snapshot(ctx any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Snapshot", reflect.TypeOf((*MockIPolicyCache)(nil).Snapshot), ctx)
 }

@@ -106,22 +106,10 @@ func (r *RoleRepository) Search(ctx context.Context, keyword string, offset, lim
 	}), nil
 }
 
-func (r *RoleRepository) roleSnapshot(ctx context.Context, tid int64) cache.IRoleCache {
-	if r.cache == nil {
-		return nil
-	}
-	snapshot, err := r.cache.Snapshot(ctx, tid)
-	if err != nil {
-		return nil
-	}
-	return snapshot
-}
-
 func (r *RoleRepository) GetByCode(ctx context.Context, code string) (domain.Role, error) {
 	tid := ctxutil.GetTenantID(ctx).Int64()
-	snapshot := r.roleSnapshot(ctx, tid)
-	if snapshot != nil {
-		if role, hit, err := snapshot.GetRoleByCode(ctx, tid, code); err == nil && hit {
+	if r.cache != nil {
+		if role, hit, err := r.cache.GetRoleByCode(ctx, tid, code); err == nil && hit {
 			return role, nil
 		}
 	}
@@ -133,8 +121,8 @@ func (r *RoleRepository) GetByCode(ctx context.Context, code string) (domain.Rol
 	domainRole := r.toDomain(role)
 
 	// 回填缓存（静默处理异常，不阻断主读取流程）
-	if snapshot != nil {
-		_ = snapshot.SetRoleByCode(ctx, tid, code, domainRole)
+	if r.cache != nil {
+		_ = r.cache.SetRoleByCode(ctx, tid, code, domainRole)
 	}
 
 	return domainRole, nil
@@ -148,14 +136,13 @@ func (r *RoleRepository) ListByIncludeCodes(ctx context.Context, codes []string)
 	}
 
 	tid := ctxutil.GetTenantID(ctx).Int64()
-	snapshot := r.roleSnapshot(ctx, tid)
 
 	// 2. 批量查缓存 (若缓存未命中或异常则自动降级为 targetCodes)
-	cachedRoles, missingCodes := fetchRolesFromCache(ctx, snapshot, tid, targetCodes)
+	cachedRoles, missingCodes := fetchRolesFromCache(ctx, r.cache, tid, targetCodes)
 
 	// 3. 增量查库并批量回填缓存
 	if len(missingCodes) > 0 {
-		loadedRoles, err := r.loadAndCacheMissingRoles(ctx, snapshot, tid, missingCodes)
+		loadedRoles, err := r.loadAndCacheMissingRoles(ctx, tid, missingCodes)
 		if err != nil {
 			return nil, err
 		}
@@ -172,11 +159,11 @@ func (r *RoleRepository) ListByIncludeCodes(ctx context.Context, codes []string)
 }
 
 // fetchRolesFromCache 从缓存批量检索角色，遇到异常自动安全降级
-func fetchRolesFromCache(ctx context.Context, snapshot cache.IRoleCache, tid int64, codes []string) (map[string]domain.Role, []string) {
-	if snapshot == nil {
+func fetchRolesFromCache(ctx context.Context, c cache.IRoleCache, tid int64, codes []string) (map[string]domain.Role, []string) {
+	if c == nil {
 		return make(map[string]domain.Role, len(codes)), codes
 	}
-	hits, misses, err := snapshot.GetRolesByCodes(ctx, tid, codes)
+	hits, misses, err := c.GetRolesByCodes(ctx, tid, codes)
 	if err != nil {
 		return make(map[string]domain.Role, len(codes)), codes
 	}
@@ -184,7 +171,7 @@ func fetchRolesFromCache(ctx context.Context, snapshot cache.IRoleCache, tid int
 }
 
 // loadAndCacheMissingRoles 查库补齐缺失角色，利用 lo.UniqBy 保证多租户优先级并批量回填
-func (r *RoleRepository) loadAndCacheMissingRoles(ctx context.Context, snapshot cache.IRoleCache, tid int64, codes []string) ([]domain.Role, error) {
+func (r *RoleRepository) loadAndCacheMissingRoles(ctx context.Context, tid int64, codes []string) ([]domain.Role, error) {
 	dbRoles, err := r.dao.ListByIncludeCodes(ctx, codes)
 	if err != nil {
 		return nil, err
@@ -197,8 +184,8 @@ func (r *RoleRepository) loadAndCacheMissingRoles(ctx context.Context, snapshot 
 	})
 
 	// 将新加载的角色通过 Pipeline 批量写入缓存
-	if snapshot != nil && len(roles) > 0 {
-		_ = snapshot.SetRoles(ctx, tid, roles)
+	if r.cache != nil && len(roles) > 0 {
+		_ = r.cache.SetRoles(ctx, tid, roles)
 	}
 	return roles, nil
 }

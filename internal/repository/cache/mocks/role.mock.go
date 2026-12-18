@@ -14,7 +14,6 @@ import (
 	reflect "reflect"
 
 	domain "github.com/Duke1616/eiam/internal/domain"
-	cache "github.com/Duke1616/eiam/internal/repository/cache"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -128,19 +127,4 @@ func (m *MockIRoleCache) SetRoles(ctx context.Context, tid int64, roles []domain
 func (mr *MockIRoleCacheMockRecorder) SetRoles(ctx, tid, roles any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetRoles", reflect.TypeOf((*MockIRoleCache)(nil).SetRoles), ctx, tid, roles)
-}
-
-// Snapshot mocks base method.
-func (m *MockIRoleCache) Snapshot(ctx context.Context, tid int64) (cache.IRoleCache, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "Snapshot", ctx, tid)
-	ret0, _ := ret[0].(cache.IRoleCache)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// Snapshot indicates an expected call of Snapshot.
-func (mr *MockIRoleCacheMockRecorder) Snapshot(ctx, tid any) *gomock.Call {
-	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Snapshot", reflect.TypeOf((*MockIRoleCache)(nil).Snapshot), ctx, tid)
 }
