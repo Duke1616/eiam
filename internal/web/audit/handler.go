@@ -3,7 +3,9 @@ package audit
 import (
 	"github.com/Duke1616/eiam/internal/domain"
 	auditevt "github.com/Duke1616/eiam/internal/event/audit"
+	"github.com/Duke1616/eiam/internal/pkg/middleware"
 	auditsvc "github.com/Duke1616/eiam/internal/service/audit"
+	discoverysvc "github.com/Duke1616/eiam/internal/service/discovery"
 	"github.com/Duke1616/eiam/pkg/web/capability"
 	"github.com/ecodeclub/ginx"
 	"github.com/gin-gonic/gin"
@@ -15,38 +17,51 @@ type Handler struct {
 	capability.IRegistry
 	svc      auditsvc.IAuditService
 	producer auditevt.IAuditProducer
+	tokenSvc discoverysvc.ITokenService
 }
 
 // NewHandler 构建审计 Web 控制器实例
-func NewHandler(svc auditsvc.IAuditService, producer auditevt.IAuditProducer) *Handler {
+func NewHandler(svc auditsvc.IAuditService, producer auditevt.IAuditProducer, tokenSvc discoverysvc.ITokenService) *Handler {
 	return &Handler{
 		IRegistry: capability.NewRegistry("iam", "audit", "安全审计"),
 		svc:       svc,
 		producer:  producer,
+		tokenSvc:  tokenSvc,
 	}
 }
 
-// PublicRoutes 注册开放给微服务 SDK 的批量上报端点
+// PublicRoutes 注册开放给微服务 SDK 的批量上报端点（强制要求服务令牌认证）
 func (h *Handler) PublicRoutes(server gin.IRouter) {
-	server.POST("/api/audit/batch", ginx.B[BatchOperationReq](h.ReportBatchOperations))
+	server.Group("/api/audit", middleware.ServiceTokenAuth(h.tokenSvc, nil)).
+		POST("/batch", ginx.B[BatchOperationReq](h.ReportBatchOperations))
 }
 
 // PrivateRoutes 注册审计管理私有路由
-func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
+func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	g := server.Group("/api/audit")
 
-	g.POST("/auth/list", "view_auth", "查看认证审计", ginx.B[ListAuthLogReq](h.ListAuthLogs))
-	g.POST("/operation/list", "view_operation", "查看操作审计", ginx.B[ListOperationLogReq](h.ListOperationLogs))
+	g.POST("/auth/list", g.Define("查看认证审计", "view_auth"), ginx.B[ListAuthLogReq](h.ListAuthLogs))
+	g.POST("/operation/list", g.Define("查看操作审计", "view_operation"), ginx.B[ListOperationLogReq](h.ListOperationLogs))
 }
 
 // ReportBatchOperations 接收微服务 SDK 批量聚合上报的操作审计日志 (零阻塞入队)
 func (h *Handler) ReportBatchOperations(ctx *ginx.Context, req BatchOperationReq) (ginx.Result, error) {
 	reqCtx := ctx.Request.Context()
+	authorizedService, _ := middleware.AuthorizedService(ctx.Context)
 	failed := 0
 	for _, r := range req.Records {
+		svcName := r.Service
+		if authorizedService != "" {
+			if svcName == "" {
+				svcName = authorizedService
+			} else if svcName != authorizedService {
+				failed++
+				continue
+			}
+		}
 		if err := h.producer.RecordOperation(reqCtx, domain.OperationLog{
 			TenantID:     r.TenantID,
-			Service:      r.Service,
+			Service:      svcName,
 			OperatorID:   r.OperatorID,
 			OperatorName: r.OperatorName,
 			Module:       r.Module,

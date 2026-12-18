@@ -68,7 +68,7 @@ func TestCheckPolicy_TransparentAuditEnforcement(t *testing.T) {
 	r := gin.New()
 	reg := capability.NewRegistry("ecmdb", "host", "host")
 	sdk.MountRoutes(r, func(routes *Routes) {
-		routes.Protected(reg).POST("/api/v1/host/create", "CREATE_HOST", "新建CMDB主机", dummyHostCreateHandler)
+		routes.Private(reg).POST("/api/v1/host/create", reg.Define("新建CMDB主机", "CREATE_HOST"), dummyHostCreateHandler)
 	})
 
 	// 4. 客户端发起写请求

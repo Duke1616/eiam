@@ -97,7 +97,7 @@ func (s *HandlerAuthTestSuite) SetupSuite() {
 			Authorize: []gin.HandlerFunc{middleware.CheckPermissionWithRoutes(s.permSvc, routes)},
 		},
 		func(r *capability.Routes) {
-			r.Protected(registry).POST("/api/user/add", "add", "新增用户", ginx.W(func(ctx *ginx.Context) (ginx.Result, error) {
+			r.Private(registry).POST("/api/user/add", registry.Define("新增用户", "add"), ginx.W(func(ctx *ginx.Context) (ginx.Result, error) {
 				return ginx.Result{Data: "OK"}, nil
 			}))
 		},

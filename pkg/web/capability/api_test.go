@@ -28,7 +28,7 @@ func TestCollectorCollect(t *testing.T) {
 			setupRouter: func(engine *gin.Engine) []SyncOption {
 				reg := NewRegistry("cmdb", "ssh", "SSH")
 				routes := Mount(engine, MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *Routes) {
-					r.Protected(reg).POST("/sftp/delete", "sftp_delete", "删除文件", func(ctx *gin.Context) {
+					r.Private(reg).POST("/sftp/delete", reg.Define("删除文件", "sftp_delete"), func(ctx *gin.Context) {
 						ctx.Status(http.StatusNoContent)
 					})
 				})
@@ -58,9 +58,12 @@ func TestCollectorCollect(t *testing.T) {
 					}},
 				}
 				routes := Mount(engine, MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *Routes) {
-					r.Protected(registry).POST("/history", "history", "历史工单", func(ctx *gin.Context) {
-						ctx.Status(http.StatusNoContent)
-					}).AccessScope(pbac.FilterProfile("ticket_history.v1"), preset)
+					r.Private(registry).POST("/history",
+						registry.Define("历史工单", "history").AccessScope(pbac.FilterProfile("ticket_history.v1"), preset),
+						func(ctx *gin.Context) {
+							ctx.Status(http.StatusNoContent)
+						},
+					)
 				})
 				return []SyncOption{WithRouteRegistry(routes)}
 			},
@@ -175,8 +178,8 @@ func TestCollectorCollect(t *testing.T) {
 				h2 := func(ctx *gin.Context) { ctx.Status(http.StatusOK) }
 
 				routes := Mount(engine, MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *Routes) {
-					r.Protected(versionReg).POST("/api/version/list", "view", "版本列表", h1)
-					r.Protected(projectReg).POST("/api/project/list", "view", "项目列表", h2)
+					r.Private(versionReg).POST("/api/version/list", versionReg.Define("版本列表", "view"), h1)
+					r.Private(projectReg).POST("/api/project/list", projectReg.Define("项目列表", "view"), h2)
 				})
 
 				return []SyncOption{WithRouteRegistry(routes)}

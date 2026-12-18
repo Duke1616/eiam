@@ -73,15 +73,19 @@ func (h *Handler) IdentityRoutes(server *capability.RouteGroup) {
 	g.GET("/menus", ginx.S(h.GetAuthorizedMenus))
 }
 
-func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
+func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	g := server.Group("/api/permission")
 
-	g.GET("/manifest", "manifest", "权限资产清单", ginx.W(h.GetPermissionManifest)).
-		Needs(permcontract.Permission.MenusByUrns)
-	g.POST("/authorizations", "view_authorizations", "授权治理列表", ginx.B[AuthorizationQueryReq](h.ListAuthorizations))
-	g.POST("/subjects/search", "search_subjects", "搜索授权主体", ginx.B[SearchSubjectsReq](h.SearchSubjects))
-	g.POST("/menus/by_urns", "menus_by_urns", "批量根据 URN 查询菜单详情", ginx.B[QueryMenusByURNsReq](h.ListMenusByURNs)).
-		NoSync()
+	g.GET("/manifest",
+		g.Define("权限资产清单", "manifest").Needs(permcontract.Permission.MenusByUrns),
+		ginx.W(h.GetPermissionManifest),
+	)
+	g.POST("/authorizations", g.Define("授权治理列表", "view_authorizations"), ginx.B[AuthorizationQueryReq](h.ListAuthorizations))
+	g.POST("/subjects/search", g.Define("搜索授权主体", "search_subjects"), ginx.B[SearchSubjectsReq](h.SearchSubjects))
+	g.POST("/menus/by_urns",
+		g.Define("批量根据 URN 查询菜单详情", "menus_by_urns").NoSync(),
+		ginx.B[QueryMenusByURNsReq](h.ListMenusByURNs),
+	)
 }
 
 func (h *Handler) GetPermissionManifest(ctx *ginx.Context) (ginx.Result, error) {

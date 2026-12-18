@@ -56,7 +56,7 @@ func TestHandler_ReportBatchOperations(t *testing.T) {
 					RecordOperation(gomock.Any(), domain.OperationLog{TenantID: 42, OperatorID: id}).
 					Return(err)
 			}
-			handler := NewHandler(nil, producer)
+			handler := NewHandler(nil, producer, nil)
 			c, _ := gin.CreateTestContext(httptest.NewRecorder())
 			c.Request = httptest.NewRequest(http.MethodPost, "/api/audit/batch", nil)
 

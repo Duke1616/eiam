@@ -151,7 +151,7 @@ func InitApp() (*App, error) {
 	iAuditDAO := dao.NewAuditDAO(db)
 	iAuditRepository := repository.NewAuditRepository(iAuditDAO)
 	iAuditService := audit2.NewService(iAuditRepository)
-	auditHandler := audit3.NewHandler(iAuditService, iAuditProducer)
+	auditHandler := audit3.NewHandler(iAuditService, iAuditProducer, iTokenService)
 	idpIService := idp.NewApplicationService(iApplicationRepository)
 	iCasCache := cache.NewCasCache(cmdable)
 	iCasService := cas.NewCasService(iCasCache, iClaimsResolver, iApplicationRepository, iTenantService)
@@ -160,7 +160,7 @@ func InitApp() (*App, error) {
 	if err != nil {
 		return nil, err
 	}
-	iSamlService := saml.NewSamlService(iCertificateManager, iClaimsResolver, iApplicationRepository)
+	iSamlService := saml.NewSamlService(iCertificateManager, iClaimsResolver, iApplicationRepository, iTenantService)
 	idpHandler := idp2.NewHandler(idpIService, iOidcService, iCasService, iSamlService)
 	iocWebRoutes := initWebRoutes(handler, policyHandler, tenantHandler, permissionHandler, roleHandler, departmentHandler, groupHandler, identity_sourceHandler, invitationHandler, discoveryHandler, auditHandler, idpHandler)
 	tenancyBuilder := middleware.NewTenancyBuilder(provider)

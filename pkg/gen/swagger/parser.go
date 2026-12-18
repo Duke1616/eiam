@@ -78,15 +78,21 @@ func (p *Parser) parseFile(file *ast.File) []Endpoint {
 
 		// 提取该函数体内的路由前缀映射 (如 g := server.Group("/api/role"))
 		groupVars := make(map[string]string)
+		definitions := make(map[string]ast.Expr)
 
 		for _, stmt := range fn.Body.List {
 			switch s := stmt.(type) {
 			case *ast.AssignStmt:
+				if len(s.Lhs) == 1 && len(s.Rhs) == 1 {
+					if id, ok := s.Lhs[0].(*ast.Ident); ok {
+						definitions[id.Name] = s.Rhs[0]
+					}
+				}
 				if ident, prefix, ok := parseGroupAssignment(s, groupVars); ok {
 					groupVars[ident] = prefix
 				}
 			case *ast.ExprStmt:
-				if ep, ok := parseRouteStatement(s, groupVars, defaultTag); ok {
+				if ep, ok := parseRouteStatement(s, groupVars, definitions, defaultTag); ok {
 					endpoints = append(endpoints, ep)
 				}
 			}
@@ -114,7 +120,7 @@ func parseGroupAssignment(assign *ast.AssignStmt, groupVars map[string]string) (
 	}
 
 	switch sel.Sel.Name {
-	case "Group", "ProtectedGroup":
+	case "Group", "PrivateGroup":
 		if len(call.Args) == 0 {
 			return "", "", false
 		}
@@ -135,7 +141,7 @@ func parseGroupAssignment(assign *ast.AssignStmt, groupVars map[string]string) (
 	return "", "", false
 }
 
-func parseRouteStatement(stmt *ast.ExprStmt, groupVars map[string]string, defaultTag string) (Endpoint, bool) {
+func parseRouteStatement(stmt *ast.ExprStmt, groupVars map[string]string, definitions map[string]ast.Expr, defaultTag string) (Endpoint, bool) {
 	curr, ok := stmt.X.(*ast.CallExpr)
 	if !ok {
 		return Endpoint{}, false
@@ -180,7 +186,28 @@ func parseRouteStatement(stmt *ast.ExprStmt, groupVars map[string]string, defaul
 	basePath := groupVars[receiverName]
 	fullPath := cleanPath(basePath + subPath)
 
-	// ProtectedGroup 新写法: g.POST(path, code, name, handler)
+	// 带路由选项的 Define 声明也可能有四个参数，必须先识别能力再兼容旧签名。
+	if len(call.Args) >= 3 {
+		definition := call.Args[1]
+		if id, ok := definition.(*ast.Ident); ok && definitions[id.Name] != nil {
+			definition = definitions[id.Name]
+		}
+		ep := parseEndpointChain(definition, method, fullPath, defaultTag)
+		if ep.Description != "" {
+			ep.ReqType = extractReqType(call.Args[2])
+			for _, arg := range call.Args[3:] {
+				opt, ok := arg.(*ast.CallExpr)
+				if !ok || len(opt.Args) != 1 {
+					continue
+				}
+				if name, ok := opt.Fun.(*ast.SelectorExpr); ok && name.Sel.Name == "WithName" {
+					ep.Summary = extractString(opt.Args[0])
+				}
+			}
+			return ep, ep.Path != ""
+		}
+	}
+
 	if len(call.Args) == 4 {
 		code := extractString(call.Args[1])
 		summary := extractString(call.Args[2])

@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"github.com/Duke1616/eiam/internal/domain"
+	"github.com/Duke1616/eiam/internal/pkg/middleware"
 	"github.com/Duke1616/eiam/internal/service/discovery"
 	"github.com/Duke1616/eiam/internal/service/resource"
 	"github.com/Duke1616/eiam/pkg/web/capability"
@@ -12,10 +13,7 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/gotomicro/ego/core/elog"
 	"github.com/samber/lo"
-	"github.com/spf13/viper"
 )
-
-const ctxAuthorizedServiceKey = "_discovery_authorized_service"
 
 type Handler struct {
 	capability.IRegistry
@@ -27,61 +25,29 @@ type Handler struct {
 
 func NewHandler(svc discovery.IDiscoveryService, tokenSvc discovery.ITokenService, resSvc resource.IResourceService) *Handler {
 	return &Handler{
-		IRegistry: capability.NewRegistry("iam", "service", "服务接入管理"),
-		svc:       svc,
-		tokenSvc:  tokenSvc,
-		resSvc:    resSvc,
-		logger:    elog.DefaultLogger.With(elog.FieldComponent("discovery-handler")),
-	}
-}
-
-// AuthMiddleware 微服务资产上报鉴权中间件：
-// 1. 若 discovery.auth_enabled 为 false (默认)，零配置直接放行；
-// 1. 若请求携带 Authorization: Bearer <eiam_sct_...> 则始终校验并记录授权服务名；
-// 2. 若开启 discovery.auth_enabled，则强制要求携带有效令牌；否则交由 Sync 按服务分类（内置/外部）细粒度拦截。
-func (h *Handler) AuthMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		authHeader := c.GetHeader("Authorization")
-		if authHeader == "" {
-			if viper.GetBool("discovery.auth_enabled") {
-				c.AbortWithStatusJSON(http.StatusUnauthorized, ErrInvalidToken)
-				return
-			}
-			c.Next()
-			return
-		}
-
-		token := strings.TrimPrefix(authHeader, "Bearer ")
-		if token == authHeader || strings.TrimSpace(token) == "" {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, ErrInvalidToken)
-			return
-		}
-
-		serviceName, err := h.tokenSvc.VerifyToken(c.Request.Context(), strings.TrimSpace(token))
-		if err != nil {
-			c.AbortWithStatusJSON(http.StatusUnauthorized, ErrInvalidToken)
-			return
-		}
-
-		c.Set(ctxAuthorizedServiceKey, serviceName)
-		c.Next()
+		IRegistry: capability.NewRegistry("iam", "service", "服务接入管理").
+			DefaultScope(capability.ScopeSystem),
+		svc:      svc,
+		tokenSvc: tokenSvc,
+		resSvc:   resSvc,
+		logger:   elog.DefaultLogger.With(elog.FieldComponent("discovery-handler")),
 	}
 }
 
 func (h *Handler) PublicRoutes(server gin.IRouter) {
-	g := server.Group("/api/v1/discovery", h.AuthMiddleware())
+	g := server.Group("/api/v1/discovery", middleware.ServiceTokenAuth(h.tokenSvc, ErrInvalidToken))
 	// 接收资产同步请求 (支持 HTTP 代理模式)
 	g.POST("/sync", ginx.B[capability.SyncRequest](h.Sync))
 }
 
-func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
+func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	g := server.Group("/api/service")
 
-	g.POST("/list", "view", "服务目录列表", ginx.B[ListServicesReq](h.ListServices))
-	g.POST("/create", "add", "注册外部服务", ginx.B[RegisterExternalServiceReq](h.RegisterExternalService))
-	g.POST("/update", "edit", "更新外部服务", ginx.B[UpdateExternalServiceReq](h.UpdateExternalService))
-	g.DELETE("/delete/:code", "delete", "删除外部服务", ginx.W(h.DeleteExternalService))
-	g.POST("/token", "generate_token", "签发服务令牌", ginx.B[GenerateTokenReq](h.GenerateToken))
+	g.POST("/list", g.Define("服务目录列表", "view"), ginx.B[ListServicesReq](h.ListServices))
+	g.POST("/create", g.Define("注册外部服务", "add"), ginx.B[RegisterExternalServiceReq](h.RegisterExternalService))
+	g.POST("/update", g.Define("更新外部服务", "edit"), ginx.B[UpdateExternalServiceReq](h.UpdateExternalService))
+	g.DELETE("/delete/:code", g.Define("删除外部服务", "delete"), ginx.W(h.DeleteExternalService))
+	g.POST("/token", g.Define("签发服务令牌", "generate_token"), ginx.B[GenerateTokenReq](h.GenerateToken))
 }
 
 type ListServicesReq struct {
@@ -195,20 +161,18 @@ func (h *Handler) Sync(ctx *ginx.Context, req capability.SyncRequest) (ginx.Resu
 		return ErrInvalidService, nil
 	}
 
-	// 外部服务准入守卫：未登记的服务禁止直接同步；外部接入服务必须携带匹配的 discovery_token。
-	authorizedService, hasToken := ctx.Get(ctxAuthorizedServiceKey)
-	expectedService, _ := authorizedService.(string)
-	if hasToken && expectedService != "" && expectedService != req.Service {
+	// 准入守卫：未登记的服务禁止直接同步；所有服务（含平台内置与外部服务）均必须携带与目标服务匹配的令牌。
+	expectedService, hasToken := middleware.AuthorizedService(ctx.Context)
+	if !hasToken {
+		ctx.AbortWithStatusJSON(http.StatusUnauthorized, ErrInvalidToken)
+		return ginx.Result{}, nil
+	}
+	if expectedService != req.Service {
 		return ErrServiceMismatch, nil
 	}
 	if h.resSvc != nil {
-		svcMeta, err := h.resSvc.GetServiceByCode(ctx.Request.Context(), req.Service)
-		if err != nil {
+		if _, err := h.resSvc.GetServiceByCode(ctx.Request.Context(), req.Service); err != nil {
 			return ginx.Result{Code: 400, Msg: "服务未在 EIAM 注册，请先在「服务接入」登记后再上报"}, nil
-		}
-		if svcMeta.Category == domain.ServiceCategoryExternal && (!hasToken || expectedService != req.Service) {
-			ctx.AbortWithStatusJSON(http.StatusUnauthorized, ErrInvalidToken)
-			return ginx.Result{}, nil
 		}
 	}
 

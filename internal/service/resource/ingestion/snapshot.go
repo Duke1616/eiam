@@ -76,22 +76,64 @@ func FromSyncRequest(req capability.SyncRequest) Snapshot {
 	}
 }
 
-// Validate 校验业务服务上报的 AccessScope 展示模板，防止绕过 SDK Builder 直接提交无效元数据。
+// Validate 校验业务服务上报的权限作用域、服务归属前缀与 AccessScope 展示模板，
+// 防止绕过 SDK Builder 提交无效元数据或借由同名权限码覆盖其他服务的系统权限。
 func (s Snapshot) Validate() error {
-	for _, permission := range s.Permissions {
-		seen := make(map[string]struct{}, len(permission.AccessScopePresets))
-		for _, preset := range permission.AccessScopePresets {
-			code := strings.TrimSpace(preset.Code)
-			if code == "" || strings.TrimSpace(preset.Name) == "" || preset.Expression == nil {
-				return fmt.Errorf("permission %q has incomplete AccessScope preset", permission.Code)
-			}
-			if _, ok := seen[code]; ok {
-				return fmt.Errorf("permission %q has duplicate AccessScope preset %q", permission.Code, code)
-			}
-			seen[code] = struct{}{}
-			if err := pbac.ValidateAccessScope(preset.Expression); err != nil {
-				return fmt.Errorf("permission %q has invalid AccessScope preset %q: %w", permission.Code, code, err)
-			}
+	prefix := ""
+	if s.Service != "" {
+		prefix = s.Service + ":"
+	}
+	for _, perm := range s.Permissions {
+		if err := validatePermissionMeta(s.Service, prefix, perm); err != nil {
+			return err
+		}
+		if err := validateAccessScopePresets(perm.Code, perm.AccessScopePresets); err != nil {
+			return err
+		}
+	}
+	return validateBindingOwnership(s.Service, prefix, s.Bindings)
+}
+
+func validatePermissionMeta(service, prefix string, perm domain.Permission) error {
+	if prefix != "" && !strings.HasPrefix(perm.Code, prefix) {
+		return fmt.Errorf("permission %q does not belong to service %q", perm.Code, service)
+	}
+	if service != "" && perm.Service != "" && perm.Service != service {
+		return fmt.Errorf("permission %q service %q mismatches %q", perm.Code, perm.Service, service)
+	}
+	switch perm.Scope {
+	case "", domain.ScopeTenant, domain.ScopeSystem:
+		return nil
+	default:
+		return fmt.Errorf("permission %q has invalid scope %q", perm.Code, perm.Scope)
+	}
+}
+
+func validateAccessScopePresets(permCode string, presets []pbac.AccessScopePreset) error {
+	seen := make(map[string]struct{}, len(presets))
+	for _, preset := range presets {
+		code := strings.TrimSpace(preset.Code)
+		if code == "" || strings.TrimSpace(preset.Name) == "" || preset.Expression == nil {
+			return fmt.Errorf("permission %q has incomplete AccessScope preset", permCode)
+		}
+		if _, ok := seen[code]; ok {
+			return fmt.Errorf("permission %q has duplicate AccessScope preset %q", permCode, code)
+		}
+		seen[code] = struct{}{}
+		if err := pbac.ValidateAccessScope(preset.Expression); err != nil {
+			return fmt.Errorf("permission %q has invalid AccessScope preset %q: %w", permCode, code, err)
+		}
+	}
+	return nil
+}
+
+func validateBindingOwnership(service, prefix string, bindings map[string][]string) error {
+	if prefix == "" {
+		return nil
+	}
+	for code := range bindings {
+		if !strings.HasPrefix(code, prefix) {
+			return fmt.Errorf("binding permission %q does not belong to service %q", code, service)
 		}
 	}
 	return nil

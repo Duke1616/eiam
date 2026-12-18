@@ -98,37 +98,48 @@ func (h *Handler) IdentityRoutes(server *capability.RouteGroup) {
 	g.DELETE("/tokens/:id", ginx.S(h.DeletePersonalToken))
 }
 
-func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
+func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	g := server.Group("/api/user")
 
-	g.POST("/create", "add", "创建用户", ginx.B[SignupRequest](h.Create))
-	g.POST("/update", "edit", "修改用户", ginx.B[UpdateUserReq](h.Update)).
-		Needs(permission.User.Get)
-	g.DELETE("/delete/:id", "delete", "删除用户", ginx.W(h.Delete)).
-		Scope(capability.ScopeSystem)
-	g.POST("/batch_delete", "batch_delete", "批量删除用户", ginx.B[BatchDeleteReq](h.BatchDelete)).
-		Scope(capability.ScopeSystem)
-	g.POST("/disable", "disable", "停用用户", ginx.B[DisableUserReq](h.Disable)).
-		Scope(capability.ScopeSystem)
-	g.POST("/enable", "enable", "启用用户", ginx.B[EnableUserReq](h.Enable)).
-		Scope(capability.ScopeSystem)
-	g.GET("/linkage", "linkage", "停用联动预览", ginx.W(h.Linkage)).
-		Scope(capability.ScopeSystem)
+	g.POST("/create", g.Define("创建用户", "add"), ginx.B[SignupRequest](h.Create))
+	g.POST("/update",
+		g.Define("修改用户", "edit").Needs(permission.User.Get),
+		ginx.B[UpdateUserReq](h.Update),
+	)
+	g.DELETE("/delete/:id",
+		g.Define("删除用户", "delete").Scope(capability.ScopeSystem),
+		ginx.W(h.Delete),
+	)
+	g.POST("/batch_delete",
+		g.Define("批量删除用户", "batch_delete").Scope(capability.ScopeSystem),
+		ginx.B[BatchDeleteReq](h.BatchDelete),
+	)
+	g.POST("/disable",
+		g.Define("停用用户", "disable").Scope(capability.ScopeSystem),
+		ginx.B[DisableUserReq](h.Disable),
+	)
+	g.POST("/enable",
+		g.Define("启用用户", "enable").Scope(capability.ScopeSystem),
+		ginx.B[EnableUserReq](h.Enable),
+	)
+	g.GET("/linkage",
+		g.Define("停用联动预览", "linkage").Scope(capability.ScopeSystem),
+		ginx.W(h.Linkage),
+	)
 	// 列表与详情属于不同细粒度权限：view 为列表权限，get 为单体详情权限
-	g.POST("/list", "view", "用户列表", ginx.B[ListUserRequest](h.List))
-	g.GET("/detail", "get", "用户详情", ginx.W(h.Detail))
+	g.POST("/list", g.Define("用户列表", "view"), ginx.B[ListUserRequest](h.List))
+	g.GET("/detail", g.Define("用户详情", "get"), ginx.W(h.Detail))
 
 	// LDAP 目录管理能力 (自动级联分组为 "用户管理/LDAP管理")
 	ldapMgr := g.Sub("ldap", "LDAP管理")
-	ldapMgr.POST("/ldap/search", "search", "搜索 LDAP", ginx.B[SearchLdapUser](h.SearchLdapUser))
-	ldapMgr.POST("/ldap/sync", "sync", "同步 LDAP", ginx.B[SyncLdapUserReq](h.SyncLdapUser))
-	ldapMgr.POST("/ldap/refresh_cache", "refresh", "刷新 LDAP 缓存", ginx.W(h.LdapRefreshCache))
+	ldapMgr.POST("/ldap/search", ldapMgr.Define("搜索 LDAP", "search"), ginx.B[SearchLdapUser](h.SearchLdapUser))
+	ldapMgr.POST("/ldap/sync", ldapMgr.Define("同步 LDAP", "sync"), ginx.B[SyncLdapUserReq](h.SyncLdapUser))
+	ldapMgr.POST("/ldap/refresh_cache", ldapMgr.Define("刷新 LDAP 缓存", "refresh"), ginx.W(h.LdapRefreshCache))
 
 	// 外部身份治理
-	g.POST("/identity/manage", "manage_identity", "治理外部身份", ginx.B[ManageIdentitiesRequest](h.ManageIdentities))
-	g.POST("/identity/unbind", "unbind_identity", "解绑外部身份", ginx.B[UnbindIdentityRequest](h.UnbindIdentity))
+	g.POST("/identity/manage", g.Define("治理外部身份", "manage_identity"), ginx.B[ManageIdentitiesRequest](h.ManageIdentities))
+	g.POST("/identity/unbind", g.Define("解绑外部身份", "unbind_identity"), ginx.B[UnbindIdentityRequest](h.UnbindIdentity))
 
 	// 跨业务领域：角色关联用户
-	g.For(model.Role).POST("/list/attached/role", "view_role_members", "角色关联用户列表",
-		ginx.B[ListRoleUsersRequest](h.ListAttachedRole))
+	g.POST("/list/attached/role", g.For(model.Role).Define("角色关联用户列表", "view_role_members"), ginx.B[ListRoleUsersRequest](h.ListAttachedRole))
 }

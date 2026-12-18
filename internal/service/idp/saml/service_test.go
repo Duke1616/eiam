@@ -15,6 +15,7 @@ import (
 	repomocks "github.com/Duke1616/eiam/internal/repository/mocks"
 	"github.com/Duke1616/eiam/internal/service/idp/claims"
 	claimsmocks "github.com/Duke1616/eiam/internal/service/idp/claims/mocks"
+	tenantmocks "github.com/Duke1616/eiam/internal/service/tenant/mocks"
 	"github.com/beevik/etree"
 	"github.com/crewjam/saml"
 	dsig "github.com/russellhaering/goxmldsig"
@@ -47,7 +48,7 @@ func TestSamlService_GetMetadataXML(t *testing.T) {
 	certMgr, err := NewClusterCertificateManager(context.Background(), "", "", 1095, &fakeSamlCache{})
 	require.NoError(t, err)
 
-	svc := NewSamlService(certMgr, nil, nil)
+	svc := NewSamlService(certMgr, nil, nil, nil)
 	xmlStr, err := svc.GetMetadataXML(context.Background(), "https://iam.example.com")
 	require.NoError(t, err)
 	assert.Contains(t, xmlStr, "entityID=\"https://iam.example.com/saml/metadata\"")
@@ -76,7 +77,7 @@ func TestSamlService_ParseAuthnRequest(t *testing.T) {
 
 	// 1. 测试 HTTP-POST Binding (纯 Base64)
 	postEncoded := base64.StdEncoding.EncodeToString(rawXML)
-	svc := NewSamlService(nil, nil, nil)
+	svc := NewSamlService(nil, nil, nil, nil)
 	parsedPost, err := svc.ParseAuthnRequest(postEncoded, false)
 	require.NoError(t, err)
 	assert.Equal(t, "test-request-id-123", parsedPost.ID)
@@ -111,8 +112,9 @@ func TestSamlService_BuildLoginResponse(t *testing.T) {
 
 	claimsResolver := claimsmocks.NewMockIClaimsResolver(ctrl)
 	appRepo := repomocks.NewMockIApplicationRepository(ctrl)
+	tenantSvc := tenantmocks.NewMockITenantService(ctrl)
 
-	svc := NewSamlService(certMgr, claimsResolver, appRepo)
+	svc := NewSamlService(certMgr, claimsResolver, appRepo, tenantSvc)
 	ctx := context.Background()
 
 	testCases := []struct {
@@ -178,10 +180,13 @@ func TestSamlService_BuildLoginResponse(t *testing.T) {
 			mock: func() {
 				appRepo.EXPECT().FindByClientID(gomock.Any(), "gitlab-enterprise").
 					Return(domain.Application{
+						TenantID:     1,
 						ClientID:     "gitlab-enterprise",
 						Protocol:     domain.ProtocolSAML,
 						RedirectURIs: []string{"https://gitlab.example.com/users/auth/saml/callback"},
 					}, nil)
+				tenantSvc.EXPECT().CheckUserTenantAccess(gomock.Any(), int64(1001)).
+					Return(true, nil)
 
 				claimsResolver.EXPECT().Resolve(gomock.Any(), claims.IdentityRef{
 					TenantID: 1,

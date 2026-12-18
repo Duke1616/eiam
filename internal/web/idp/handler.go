@@ -66,18 +66,18 @@ func (h *Handler) IdentityRoutes(server *capability.RouteGroup) {
 }
 
 // PrivateRoutes 注册租户管理员的应用管理接口 (需要登录态与鉴权保护)。
-func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
+func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	app := server.Group("/api/idp/application")
-	app.POST("/create", "create", "创建接入应用", ginx.BS[CreateApplicationReq](h.CreateApplication))
-	app.POST("/update", "update", "更新接入应用", ginx.B[UpdateApplicationReq](h.UpdateApplication))
-	app.POST("/reset_secret/:id", "reset_secret", "重置应用密钥", ginx.W(h.ResetApplicationSecret))
-	app.POST("/list", "list", "接入应用列表", ginx.BS[ListApplicationReq](h.ListApplications))
-	app.DELETE("/delete/:id", "delete", "删除接入应用", ginx.W(h.DeleteApplication))
-	app.GET("/detail/:id", "detail", "接入应用详情", ginx.W(h.GetApplicationDetail))
+	app.POST("/create", app.Define("创建接入应用", "create"), ginx.BS[CreateApplicationReq](h.CreateApplication))
+	app.POST("/update", app.Define("更新接入应用", "update"), ginx.B[UpdateApplicationReq](h.UpdateApplication))
+	app.POST("/reset_secret/:id", app.Define("重置应用密钥", "reset_secret"), ginx.W(h.ResetApplicationSecret))
+	app.POST("/list", app.Define("接入应用列表", "list"), ginx.BS[ListApplicationReq](h.ListApplications))
+	app.DELETE("/delete/:id", app.Define("删除接入应用", "delete"), ginx.W(h.DeleteApplication))
+	app.GET("/detail/:id", app.Define("接入应用详情", "detail"), ginx.W(h.GetApplicationDetail))
 
 	saml := server.Group("/api/idp/saml")
-	saml.GET("/descriptor", "saml_descriptor", "获取SAML接入描述符", ginx.W(h.SamlDescriptor))
-	saml.POST("/certificate/rotate", "saml_rotate_cert", "轮换SAML证书", ginx.B[RotateCertificateReq](h.SamlRotateCertificate))
+	saml.GET("/descriptor", saml.Define("获取SAML接入描述符", "saml_descriptor"), ginx.W(h.SamlDescriptor))
+	saml.POST("/certificate/rotate", saml.Define("轮换SAML证书", "saml_rotate_cert"), ginx.B[RotateCertificateReq](h.SamlRotateCertificate))
 }
 
 func (h *Handler) registerProtocolRoutes(rg *gin.RouterGroup) {

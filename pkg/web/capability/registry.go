@@ -158,8 +158,11 @@ func joinGroup(parent, child string) string {
 	return parent + "/" + child
 }
 
-// Define 是核心正交入口：定义一个能力包，返回 Capability 对象供后续多路由 .Bind(...)
+// 在补全命名空间前拒绝空编码，避免空值被转换为合法前缀。
 func (r *registry) Define(name, code string) *Capability {
+	if strings.TrimSpace(name) == "" || strings.TrimSpace(code) == "" {
+		panic("必须声明能力编码与名称")
+	}
 	fullCode := r.normalizeCode(code)
 
 	r.store.mu.Lock()

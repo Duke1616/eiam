@@ -146,6 +146,10 @@ func WithCrossTenant() RouteOption {
 	return func(rb *RouteBinding) { rb.allowCrossTenant = true }
 }
 
+func WithTenantOverride() RouteOption {
+	return func(rb *RouteBinding) { rb.tenantOverride = true }
+}
+
 func WithNoAudit() RouteOption {
 	return func(rb *RouteBinding) { rb.noAudit = true }
 }

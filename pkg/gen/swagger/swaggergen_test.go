@@ -21,11 +21,12 @@ type TestReq struct {
 	Code string ` + "`" + `json:"code"` + "`" + `
 }
 
-func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
+func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	g := server.Group("/api/demo")
-	g.POST("/test", "test", "测试端点", ginx.B[TestReq](h.Test)).Needs("get")
+	test := g.Define("测试端点", "test").Needs("get")
+ g.POST("/test", test, ginx.B[TestReq](h.Test))
 	g.Sub("sub", "子模块").GET("/info", "info", "查看信息", ginx.W(h.Info))
-	g.DELETE("/delete/:id", "delete", "删除项目", ginx.W(h.Delete)).Name("删除指定项目")
+	g.DELETE("/delete/:id", g.Define("删除项目", "delete"), ginx.W(h.Delete), capability.WithName("删除指定项目"))
 }
 `
 	srcFile := filepath.Join(tempDir, "handler.go")
@@ -48,6 +49,9 @@ func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
 
 	assert.Equal(t, "DELETE", endpoints[2].Method)
 	assert.Equal(t, "/api/demo/delete/:id", endpoints[2].Path)
+
+	assert.Equal(t, "删除指定项目", endpoints[2].Summary)
+	assert.Equal(t, "权限标识: delete", endpoints[2].Description)
 
 	// 生成测试
 	jsonPath := filepath.Join(tempDir, "swagger.json")

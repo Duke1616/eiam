@@ -154,7 +154,7 @@ func (d *PermissionDAO) BatchInsert(ctx context.Context, perms []Permission) err
 
 	return d.getDB(ctx).Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "code"}},
-		DoUpdates: clause.AssignmentColumns([]string{"service", "source", "name", "group", "needs", "scope", "utime", "status", "sort", "access_scope_presets"}),
+		DoUpdates: clause.AssignmentColumns([]string{"name", "group", "needs", "scope", "utime", "status", "sort", "access_scope_presets"}),
 	}).CreateInBatches(perms, 100).Error
 }
 

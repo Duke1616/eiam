@@ -33,8 +33,10 @@ func TestCheckPermissionUsesEndpointMetadata(t *testing.T) {
 	authorize := CheckPermissionWithRoutes(svc, routes)
 	shared := func(ctx *gin.Context) { ctx.Status(http.StatusNoContent) }
 	routes.Mount(capability.MountOptions{Authorize: []gin.HandlerFunc{authorize}}, func(r *capability.Routes) {
-		r.Protected(capability.NewRegistry("iam", "items", "资源"), "/items").GET("/:id", "get", "查看", shared)
-		r.Protected(capability.NewRegistry("task", "items", "任务"), "/items").POST("/:id", "edit", "修改", shared)
+		items := r.Private(capability.NewRegistry("iam", "items", "资源"), "/items")
+		items.GET("/:id", items.Define("查看", "get"), shared)
+		tasks := r.Private(capability.NewRegistry("task", "items", "任务"), "/items")
+		tasks.POST("/:id", tasks.Define("修改", "edit"), shared)
 	})
 	// 手动挂载一个未绑定能力的受保护路由，验证 fail-closed 拦截
 	engine.GET("/undeclared", authorize, shared)

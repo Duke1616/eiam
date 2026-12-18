@@ -19,6 +19,7 @@ import (
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
 	"github.com/samber/lo"
+	"gorm.io/gorm"
 )
 
 const MaxMfaAttempts = 5
@@ -371,21 +372,22 @@ func (c *authCoordinator) provisionOrLinkIdentity(ctx context.Context, provider 
 
 // provisionUserByIdentity 统一的外部身份 JIT 预供逻辑
 func (c *authCoordinator) provisionUserByIdentity(ctx context.Context, extUser domain.User, identity domain.UserIdentity) (domain.User, error) {
-	u, err := c.repo.FindByUsername(ctx, extUser.Username)
-	var uid int64
+	if _, err := c.repo.FindByUsername(ctx, extUser.Username); err == nil {
+		// 禁止仅凭外部用户名静默绑定已有账号，防止低信任外部身份源接管本地高权限账号
+		return domain.User{}, fmt.Errorf("%w: 用户名 [%s] 已存在，请使用原账号登录后手动绑定外部身份", errs.ErrInvalidParams, extUser.Username)
+	} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.User{}, fmt.Errorf("校验用户名唯一性失败: %w", err)
+	}
+
+	if extUser.Source == "" {
+		extUser.Source = domain.Source(identity.Provider)
+	}
+	if extUser.Status == domain.StatusUnknown {
+		extUser.Status = domain.StatusActive
+	}
+	uid, err := c.repo.Create(ctx, extUser)
 	if err != nil {
-		if extUser.Source == "" {
-			extUser.Source = domain.Source(identity.Provider)
-		}
-		if extUser.Status == domain.StatusUnknown {
-			extUser.Status = domain.StatusActive
-		}
-		uid, err = c.repo.Create(ctx, extUser)
-		if err != nil {
-			return domain.User{}, fmt.Errorf("JIT 创建用户失败: %w", err)
-		}
-	} else {
-		uid = u.ID
+		return domain.User{}, fmt.Errorf("JIT 创建用户失败: %w", err)
 	}
 
 	identity.UserID = uid
@@ -399,7 +401,7 @@ func (c *authCoordinator) provisionUserByIdentity(ctx context.Context, extUser d
 	}
 
 	newCtx := ctxutil.WithTenantID(ctx, personalTenantID)
-	u, err = c.repo.FindById(newCtx, uid)
+	u, err := c.repo.FindById(newCtx, uid)
 	if err == nil {
 		u.Profile.Nickname = extUser.Profile.Nickname
 		u.Profile.JobTitle = extUser.Profile.JobTitle

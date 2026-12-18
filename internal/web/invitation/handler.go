@@ -39,20 +39,29 @@ func (h *Handler) IdentityRoutes(server *capability.RouteGroup) {
 	g.POST("/accept", ginx.B[AcceptInvitationReq](h.AcceptInvitation))
 }
 
-func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
+func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	g := server.Group("/api/invitation")
 
-	g.POST("/create", "add", "创建邀请", ginx.B[CreateInvitationReq](h.CreateInvitation)).
-		Needs(permission.Role.View).TenantOverride()
-	g.POST("/list", "view", "邀请列表", ginx.B[Page](h.ListInvitations)).
-		TenantOverride()
-	g.DELETE("/revoke/:code", "delete", "撤回邀请", ginx.W(h.RevokeInvitation))
-	g.POST("/batch_revoke", "batch_delete", "批量撤回邀请", ginx.B[BatchRevokeInvitationReq](h.BatchRevoke))
+	g.POST("/create",
+		g.Define("创建邀请", "add").Needs(permission.Role.View),
+		ginx.B[CreateInvitationReq](h.CreateInvitation),
+		capability.WithTenantOverride(),
+	)
+	g.POST("/list",
+		g.Define("邀请列表", "view"),
+		ginx.B[Page](h.ListInvitations),
+		capability.WithTenantOverride(),
+	)
+	g.DELETE("/revoke/:code", g.Define("撤回邀请", "delete"), ginx.W(h.RevokeInvitation))
+	g.POST("/batch_revoke", g.Define("批量撤回邀请", "batch_delete"), ginx.B[BatchRevokeInvitationReq](h.BatchRevoke))
 
 	// 申请管理
-	g.POST("/requests", "view_requests", "申请列表", ginx.B[Page](h.ListJoinRequests)).
-		TenantOverride()
-	g.POST("/requests/handle", "handle_request", "处理申请", ginx.B[HandleJoinRequestReq](h.HandleJoinRequest))
+	g.POST("/requests",
+		g.Define("申请列表", "view_requests"),
+		ginx.B[Page](h.ListJoinRequests),
+		capability.WithTenantOverride(),
+	)
+	g.POST("/requests/handle", g.Define("处理申请", "handle_request"), ginx.B[HandleJoinRequestReq](h.HandleJoinRequest))
 }
 
 func (h *Handler) CreateInvitation(ctx *ginx.Context, req CreateInvitationReq) (ginx.Result, error) {

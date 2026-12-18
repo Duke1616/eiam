@@ -35,35 +35,40 @@ func NewHandler(svc rolesvc.IRoleService, permSvc permissionsvc.IPermissionServi
 	}
 }
 
-func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
+func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	g := server.Group("/api/role")
 
 	// 角色管理 (CRUD)
-	g.POST("/create", "add", "创建角色", ginx.B[CreateRoleRequest](h.Create))
-	g.POST("/update", "edit", "修改角色", ginx.B[UpdateRoleRequest](h.Update)).
-		Needs(permission.Role.Get)
-	g.POST("/list", "view", "角色列表", ginx.B[ListRoleRequest](h.List))
-	g.GET("/detail/:code", "get", "角色详情", ginx.W(h.Detail))
-	g.DELETE("/delete/:id", "delete", "删除角色", ginx.W(h.Delete))
-	g.POST("/batch_delete", "batch_delete", "批量删除角色", ginx.B[BatchDeleteReq](h.BatchDelete))
+	g.POST("/create", g.Define("创建角色", "add"), ginx.B[CreateRoleRequest](h.Create))
+	g.POST("/update",
+		g.Define("修改角色", "edit").Needs(permission.Role.Get),
+		ginx.B[UpdateRoleRequest](h.Update),
+	)
+	g.POST("/list", g.Define("角色列表", "view"), ginx.B[ListRoleRequest](h.List))
+	g.GET("/detail/:code", g.Define("角色详情", "get"), ginx.W(h.Detail))
+	g.DELETE("/delete/:id", g.Define("删除角色", "delete"), ginx.W(h.Delete))
+	g.POST("/batch_delete", g.Define("批量删除角色", "batch_delete"), ginx.B[BatchDeleteReq](h.BatchDelete))
 
 	// 角色关系授权 (Relation)
-	g.POST("/batch_assign", "batch_assign", "批量分配角色", ginx.B[BatchAssignRoleRequest](h.BatchAssignRole)).
-		Needs(permission.Role.View, permission.User.View)
-	g.POST("/batch_unassign", "batch_unassign", "批量移除角色", ginx.B[BatchUnassignRoleRequest](h.BatchUnassignRole))
-	g.POST("/unassign", "unassign", "移除角色分配", ginx.B[UnassignRoleRequest](h.UnassignRole))
-	g.POST("/analysis/inline", "analysis", "分析内联策略", ginx.B[RoleAnalysisReq](h.AnalyzeInlinePolicies))
-	g.POST("/add_parent", "add_parent", "添加父角色", ginx.B[RoleInheritanceReq](h.AddParentRole)).
-		Needs(permission.Role.View)
-	g.POST("/remove_parent", "remove_parent", "移除父角色", ginx.B[RoleInheritanceReq](h.RemoveParentRole))
-	g.POST("/parents", "view_parents", "获取父角色", ginx.B[GetParentRolesReq](h.GetParentRoles))
+	g.POST("/batch_assign",
+		g.Define("批量分配角色", "batch_assign").Needs(permission.Role.View, permission.User.View),
+		ginx.B[BatchAssignRoleRequest](h.BatchAssignRole),
+	)
+	g.POST("/batch_unassign", g.Define("批量移除角色", "batch_unassign"), ginx.B[BatchUnassignRoleRequest](h.BatchUnassignRole))
+	g.POST("/unassign", g.Define("移除角色分配", "unassign"), ginx.B[UnassignRoleRequest](h.UnassignRole))
+	g.POST("/analysis/inline", g.Define("分析内联策略", "analysis"), ginx.B[RoleAnalysisReq](h.AnalyzeInlinePolicies))
+	g.POST("/add_parent",
+		g.Define("添加父角色", "add_parent").Needs(permission.Role.View),
+		ginx.B[RoleInheritanceReq](h.AddParentRole),
+	)
+	g.POST("/remove_parent", g.Define("移除父角色", "remove_parent"), ginx.B[RoleInheritanceReq](h.RemoveParentRole))
+	g.POST("/parents", g.Define("获取父角色", "view_parents"), ginx.B[GetParentRolesReq](h.GetParentRoles))
 
 	// 查询当前用户的角色 (供 User Context 使用)
-	g.GET("/mine", "view_mine", "查看个人角色", ginx.BS[any](h.GetMyRoles))
+	g.GET("/mine", g.Define("查看个人角色", "view_mine"), ginx.BS[any](h.GetMyRoles))
 
 	// 跨领域：查询特定用户的关联角色
-	g.For(model.User).POST("/list/attached/user", "view_user_roles", "查询用户角色",
-		ginx.B[ListUserRolesRequest](h.GetRolesByUserId))
+	g.POST("/list/attached/user", g.For(model.User).Define("查询用户角色", "view_user_roles"), ginx.B[ListUserRolesRequest](h.GetRolesByUserId))
 }
 
 func (h *Handler) GetRolesByUserId(ctx *ginx.Context, req ListUserRolesRequest) (ginx.Result, error) {

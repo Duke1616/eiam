@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"net/http"
 
-	"github.com/Duke1616/eiam/pkg/pbac"
 	"github.com/gin-gonic/gin"
 )
 
@@ -76,7 +75,7 @@ func assertHandlersNotNil(label string, handlers []gin.HandlerFunc) {
 	}
 }
 
-// Routes 为业务模块提供统一的 Public / Authenticated / Authorized 三层路由入口。
+// Routes 为业务模块提供统一的 Public / Identity / Private 三层路由入口。
 type Routes struct {
 	hasAuthentication bool
 	registry          *RouteRegistry
@@ -93,7 +92,7 @@ func (r *Routes) Public() *gin.RouterGroup {
 }
 
 // Authenticated 返回仅校验身份上下文、不强制能力绑定的路由组。
-func (r *Routes) Authenticated() *RouteGroup {
+func (r *Routes) Identity() *RouteGroup {
 	if !r.hasAuthentication {
 		panic("登录路由缺少身份中间件")
 	}
@@ -138,7 +137,7 @@ type IdentityRouteHandler interface {
 // PrivateRouteHandler 声明受控路由的处理器契约（直接绑定 IRegistry）。
 type PrivateRouteHandler interface {
 	IRegistry
-	PrivateRoutes(server *ProtectedGroup)
+	PrivateRoutes(server *PrivateGroup)
 }
 
 // MountHandlers 按 Public -> Identity -> Private 顺序自动分发并注册一组 Handler。
@@ -154,11 +153,11 @@ func (r *Routes) MountHandlers(handlers ...any) {
 			matched = true
 		}
 		if id, ok := h.(IdentityRouteHandler); ok {
-			id.IdentityRoutes(r.Authenticated())
+			id.IdentityRoutes(r.Identity())
 			matched = true
 		}
 		if priv, ok := h.(PrivateRouteHandler); ok {
-			priv.PrivateRoutes(r.Protected(priv))
+			priv.PrivateRoutes(r.Private(priv))
 			matched = true
 		}
 		if !matched {
@@ -175,13 +174,13 @@ func (r *Routes) Group(relativePath string) *ScopedRoutes {
 	}
 }
 
-// Protected 返回绑定指定能力注册表的受控路由组，编译期强制要求声明能力码与名称。
-func (r *Routes) Protected(reg IRegistry, relativePath ...string) *ProtectedGroup {
+// Private 返回绑定指定能力注册表的受控路由组，编译期强制要求声明能力码与名称。
+func (r *Routes) Private(reg IRegistry, relativePath ...string) *PrivateGroup {
 	prefix := ""
 	if len(relativePath) > 0 {
 		prefix = relativePath[0]
 	}
-	return newProtectedGroup(r.Authorized().Group(prefix), reg)
+	return newPrivateGroup(r.Authorized().Group(prefix), reg)
 }
 
 // ScopedRoutes 共享同一路径前缀的三层路由视图。
@@ -195,9 +194,9 @@ func (s *ScopedRoutes) Public(middleware ...gin.HandlerFunc) *gin.RouterGroup {
 	return s.routes.public.Group(s.prefix, middleware...)
 }
 
-// Authenticated 返回当前前缀下的仅登录路由组。
-func (s *ScopedRoutes) Authenticated(middleware ...gin.HandlerFunc) *RouteGroup {
-	return s.routes.Authenticated().Group(s.prefix, middleware...)
+// Identity 返回当前前缀下的仅登录路由组。
+func (s *ScopedRoutes) Identity(middleware ...gin.HandlerFunc) *RouteGroup {
+	return s.routes.Identity().Group(s.prefix, middleware...)
 }
 
 // Authorized 返回当前前缀下的受控路由组。
@@ -205,150 +204,84 @@ func (s *ScopedRoutes) Authorized(middleware ...gin.HandlerFunc) *RouteGroup {
 	return s.routes.Authorized().Group(s.prefix, middleware...)
 }
 
-// Protected 返回当前前缀下绑定了能力注册表的受控路由组。
-func (s *ScopedRoutes) Protected(reg IRegistry, middleware ...gin.HandlerFunc) *ProtectedGroup {
-	return newProtectedGroup(s.routes.Authorized().Group(s.prefix, middleware...), reg)
+// Private 返回当前前缀下绑定了能力注册表的受控路由组。
+func (s *ScopedRoutes) Private(reg IRegistry, middleware ...gin.HandlerFunc) *PrivateGroup {
+	return newPrivateGroup(s.routes.Authorized().Group(s.prefix, middleware...), reg)
 }
 
-// ProtectedGroup 将 IRegistry 与受控路由组绑定，消除手动拼接 .Define(...).Route() 的样板代码。
-type ProtectedGroup struct {
+// PrivateGroup 将 IRegistry 与受控路由组绑定，消除手动拼接 .Define(...).Route() 的样板代码。
+type PrivateGroup struct {
 	group *RouteGroup
 	reg   IRegistry
 }
 
-func newProtectedGroup(group *RouteGroup, reg IRegistry) *ProtectedGroup {
+func newPrivateGroup(group *RouteGroup, reg IRegistry) *PrivateGroup {
 	if reg == nil {
 		panic("受控路由组需要绑定能力注册表")
 	}
-	return &ProtectedGroup{group: group, reg: reg}
+	return &PrivateGroup{group: group, reg: reg}
 }
 
 // Group 派生带子路径前缀或中间件的受控路由组。
-func (p *ProtectedGroup) Group(relativePath string, middleware ...gin.HandlerFunc) *ProtectedGroup {
-	return &ProtectedGroup{
+func (p *PrivateGroup) Group(relativePath string, middleware ...gin.HandlerFunc) *PrivateGroup {
+	return &PrivateGroup{
 		group: p.group.Group(relativePath, middleware...),
 		reg:   p.reg,
 	}
 }
 
 // Sub 派生子模块能力命名空间，路由路径前缀保持不变。
-func (p *ProtectedGroup) Sub(module string, group ...string) *ProtectedGroup {
-	return &ProtectedGroup{
+func (p *PrivateGroup) Sub(module string, group ...string) *PrivateGroup {
+	return &PrivateGroup{
 		group: p.group,
 		reg:   p.reg.Sub(module, group...),
 	}
 }
 
 // Module 派生子模块能力命名空间（Sub 的语义别名）。
-func (p *ProtectedGroup) Module(module string, group ...string) *ProtectedGroup {
+func (p *PrivateGroup) Module(module string, group ...string) *PrivateGroup {
 	return p.Sub(module, group...)
 }
 
 // For 切换至指定跨领域模型，路由路径前缀保持不变。
-func (p *ProtectedGroup) For(m Model) *ProtectedGroup {
-	return &ProtectedGroup{
+func (p *PrivateGroup) For(m Model) *PrivateGroup {
+	return &PrivateGroup{
 		group: p.group,
 		reg:   p.reg.For(m),
 	}
 }
 
-func (p *ProtectedGroup) GET(relativePath, code, name string, handler gin.HandlerFunc) *RouteSpec {
-	return p.Handle(http.MethodGet, relativePath, code, name, handler)
+func (p *PrivateGroup) Define(name, code string) *Capability {
+	return p.reg.Define(name, code)
 }
 
-func (p *ProtectedGroup) POST(relativePath, code, name string, handler gin.HandlerFunc) *RouteSpec {
-	return p.Handle(http.MethodPost, relativePath, code, name, handler)
+func (p *PrivateGroup) GET(path string, ability *Capability, handler gin.HandlerFunc, opts ...RouteOption) {
+	p.Handle(http.MethodGet, path, ability, handler, opts...)
 }
 
-func (p *ProtectedGroup) PUT(relativePath, code, name string, handler gin.HandlerFunc) *RouteSpec {
-	return p.Handle(http.MethodPut, relativePath, code, name, handler)
+func (p *PrivateGroup) POST(path string, ability *Capability, handler gin.HandlerFunc, opts ...RouteOption) {
+	p.Handle(http.MethodPost, path, ability, handler, opts...)
 }
 
-func (p *ProtectedGroup) PATCH(relativePath, code, name string, handler gin.HandlerFunc) *RouteSpec {
-	return p.Handle(http.MethodPatch, relativePath, code, name, handler)
+func (p *PrivateGroup) PUT(path string, ability *Capability, handler gin.HandlerFunc, opts ...RouteOption) {
+	p.Handle(http.MethodPut, path, ability, handler, opts...)
 }
 
-func (p *ProtectedGroup) DELETE(relativePath, code, name string, handler gin.HandlerFunc) *RouteSpec {
-	return p.Handle(http.MethodDelete, relativePath, code, name, handler)
+func (p *PrivateGroup) PATCH(path string, ability *Capability, handler gin.HandlerFunc, opts ...RouteOption) {
+	p.Handle(http.MethodPatch, path, ability, handler, opts...)
 }
 
-// Handle 注册受控路由并强制绑定逻辑能力，返回可链式修饰的 RouteSpec。
-func (p *ProtectedGroup) Handle(method, relativePath, code, name string, handler gin.HandlerFunc) *RouteSpec {
-	if code == "" || name == "" {
-		fullPath := joinRoutePath(p.group.group.BasePath(), relativePath)
-		panic(fmt.Sprintf("%s %s 必须声明能力编码与名称", method, fullPath))
+func (p *PrivateGroup) DELETE(path string, ability *Capability, handler gin.HandlerFunc, opts ...RouteOption) {
+	p.Handle(http.MethodDelete, path, ability, handler, opts...)
+}
+
+// Handle 每次创建独立绑定，避免路由级租户覆写和审计选项影响共享能力的其他接口。
+func (p *PrivateGroup) Handle(method, path string, ability *Capability, handler gin.HandlerFunc, opts ...RouteOption) {
+	if ability == nil || ability.reg == nil || ability.perm == nil {
+		panic(fmt.Sprintf("%s %s 缺少有效能力", method, joinRoutePath(p.group.group.BasePath(), path)))
 	}
-	cap := p.reg.Define(name, code)
-	rb := cap.Route()
-	p.group.Handle(method, relativePath, handler, rb)
-	fullPath := joinRoutePath(p.group.group.BasePath(), relativePath)
-	return &RouteSpec{
-		registry: p.group.registry,
-		method:   method,
-		fullPath: fullPath,
-		cap:      cap,
-		rb:       rb,
+	if _, ok := p.reg.GetPermission(ability.Code()); !ok {
+		panic(fmt.Sprintf("%s %s 使用了未注册的能力 %s", method, path, ability.Code()))
 	}
-}
-
-// RouteSpec 允许在路由注册后链式补充能力元数据，并同步刷新路由注册表快照。
-type RouteSpec struct {
-	registry *RouteRegistry
-	method   string
-	fullPath string
-	cap      *Capability
-	rb       *RouteBinding
-}
-
-func (s *RouteSpec) sync() *RouteSpec {
-	s.registry.setRouteInfo(s.method, s.fullPath, s.rb.resourceInfo())
-	return s
-}
-
-func (s *RouteSpec) Group(group string) *RouteSpec {
-	s.cap.Group(group)
-	return s.sync()
-}
-
-func (s *RouteSpec) Needs(codes ...string) *RouteSpec {
-	s.cap.Needs(codes...)
-	return s.sync()
-}
-
-func (s *RouteSpec) NoSync() *RouteSpec {
-	s.cap.NoSync()
-	return s.sync()
-}
-
-func (s *RouteSpec) NoAudit() *RouteSpec {
-	s.cap.NoAudit()
-	s.rb.NoAudit()
-	return s.sync()
-}
-
-func (s *RouteSpec) Scope(scope string) *RouteSpec {
-	s.cap.Scope(scope)
-	return s.sync()
-}
-
-func (s *RouteSpec) AllowCrossTenant() *RouteSpec {
-	s.rb.AllowCrossTenant()
-	return s.sync()
-}
-
-// TenantOverride 标记该路由允许系统管理员通过请求头覆写执行租户上下文。
-func (s *RouteSpec) TenantOverride() *RouteSpec {
-	s.rb.TenantOverride()
-	return s.sync()
-}
-
-func (s *RouteSpec) AccessScope(profile pbac.FilterProfile, presets ...pbac.AccessScopePreset) *RouteSpec {
-	s.cap.AccessScope(profile, presets...)
-	s.rb.filterProfile = profile
-	return s.sync()
-}
-
-func (s *RouteSpec) Name(apiName string) *RouteSpec {
-	s.rb.Name(apiName)
-	return s.sync()
+	p.group.Handle(method, path, handler, ability.Route(opts...))
 }

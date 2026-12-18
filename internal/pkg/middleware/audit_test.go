@@ -111,23 +111,32 @@ func TestAuditMiddleware_Exclusion(t *testing.T) {
 	engine.Use(builder.build(routes.LookupRequest))
 
 	routes.Mount(capability.MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *capability.Routes) {
-		priv := r.Protected(reg, "/api")
+		priv := r.Private(reg, "/api")
 		// 1. 普通需审计写接口 (未声明 NoAudit，应正常记录)
-		priv.POST("/test/create", "create", "创建资源", func(c *gin.Context) {
+		priv.POST("/test/create", priv.Define("创建资源", "create"), func(c *gin.Context) {
 			c.Status(http.StatusOK)
 		})
 		// 2. 核心验证：租户切换接口仅通过代码级 NoAudit() 声明免审，无需任何 config 配置
-		priv.POST("/tenant/switch", "switch", "切换租户空间", func(c *gin.Context) {
-			c.Status(http.StatusOK)
-		}).NoAudit()
+		priv.POST("/tenant/switch",
+			priv.Define("切换租户空间", "switch").NoAudit(),
+			func(c *gin.Context) {
+				c.Status(http.StatusOK)
+			},
+		)
 		// 3. 自定义业务通过 NoAudit() 显式免审
-		priv.POST("/custom/ping", "ping", "内部心跳", func(c *gin.Context) {
-			c.Status(http.StatusOK)
-		}).NoAudit()
+		priv.POST("/custom/ping",
+			priv.Define("内部心跳", "ping").NoAudit(),
+			func(c *gin.Context) {
+				c.Status(http.StatusOK)
+			},
+		)
 		// 4. 退出登录接口免操作审计
-		priv.POST("/user/logout", "logout", "退出登录", func(c *gin.Context) {
-			c.Status(http.StatusOK)
-		}).NoAudit()
+		priv.POST("/user/logout",
+			priv.Define("退出登录", "logout").NoAudit(),
+			func(c *gin.Context) {
+				c.Status(http.StatusOK)
+			},
+		)
 	})
 
 	testCases := []struct {

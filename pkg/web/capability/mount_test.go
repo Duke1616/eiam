@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestMountAndProtectedGroup(t *testing.T) {
+func TestMountAndPrivateGroup(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 
 	var steps []string
@@ -37,23 +37,20 @@ func TestMountAndProtectedGroup(t *testing.T) {
 		}
 
 		g.Public().GET("/public", serve)
-		g.Authenticated().GET("/profile", serve)
+		g.Identity().GET("/profile", serve)
 
-		priv := g.Protected(reg)
-		priv.POST("/update", "edit", "修改用户", serve).
-			Needs("get").
-			Scope(ScopeSystem).
-			NoAudit().
-			AllowCrossTenant().
-			AccessScope(pbac.FilterProfile("rows")).
-			Name("更新用户接口")
+		priv := g.Private(reg)
+		priv.POST("/update",
+			priv.Define("修改用户", "edit").Needs("get").Scope(ScopeSystem).NoAudit().AccessScope(pbac.FilterProfile("rows")),
+			serve,
+			WithCrossTenant(),
+			WithName("更新用户接口"),
+		)
 
-		priv.Sub("ldap", "LDAP管理").POST("/ldap/sync", "sync", "同步LDAP", serve)
-		priv.For(Model{Service: "iam", Name: "role", Group: "角色管理", Scope: ScopeTenant}).
-			GET("/roles", "view_roles", "查看角色", serve)
+		priv.POST("/ldap/sync", priv.Sub("ldap", "LDAP管理").Define("同步LDAP", "sync"), serve)
+		priv.GET("/roles", priv.For(Model{Service: "iam", Name: "role", Group: "角色管理", Scope: ScopeTenant}).Define("查看角色", "view_roles"), serve)
 	})
 
-	// 1. 验证链式 RouteSpec 实时同步到了 RouteRegistry
 	editInfo, ok := routes.Lookup(http.MethodPost, "/api/user/update")
 	require.True(t, ok)
 	require.Equal(t, "iam:user:edit", editInfo.Code)
@@ -103,7 +100,7 @@ func TestMountAndProtectedGroup(t *testing.T) {
 	}
 }
 
-func TestProtectedGroup_PanicsOnMissingCodeOrName(t *testing.T) {
+func TestPrivateGroup_PanicsOnMissingCodeOrName(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	reg := NewRegistry("iam", "user", "用户管理")
 	handler := func(c *gin.Context) { c.Status(http.StatusNoContent) }
@@ -121,7 +118,7 @@ func TestProtectedGroup_PanicsOnMissingCodeOrName(t *testing.T) {
 			engine := gin.New()
 			require.Panics(t, func() {
 				Mount(engine, MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *Routes) {
-					r.Protected(reg, "/api/user").POST("/create", tc.code, tc.desc, handler)
+					r.Private(reg, "/api/user").POST("/create", reg.Define(tc.desc, tc.code), handler)
 				})
 			})
 		})
@@ -138,8 +135,8 @@ type mockPrivHandler struct {
 	IRegistry
 }
 
-func (mockPrivHandler) PrivateRoutes(server *ProtectedGroup) {
-	server.GET("/priv", "get", "私有资源", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+func (mockPrivHandler) PrivateRoutes(server *PrivateGroup) {
+	server.GET("/priv", server.Define("私有资源", "get"), func(c *gin.Context) { c.Status(http.StatusNoContent) })
 }
 
 func TestMountHandlers(t *testing.T) {
@@ -164,10 +161,59 @@ func TestMountHandlers(t *testing.T) {
 
 func TestMountRejectsMissingMiddleware(t *testing.T) {
 	for _, register := range []func(*Routes){
-		func(r *Routes) { r.Group("/api").Authenticated() },
-		func(r *Routes) { r.Protected(NewRegistry("iam", "user", "用户")) },
+		func(r *Routes) { r.Group("/api").Identity() },
+		func(r *Routes) { r.Private(NewRegistry("iam", "user", "用户")) },
 		func(r *Routes) { r.AuthorizedWith((*gin.Context).Next) },
 	} {
 		require.Panics(t, func() { Mount(gin.New(), MountOptions{}, register) })
+	}
+}
+
+func TestPrivateGroup_SharedCapability(t *testing.T) {
+	routes := Collect(func(r *Routes) {
+		g := r.Private(NewRegistry("iam", "customer", "客户"))
+		view := g.Define("客户台账", "view").Needs("get")
+		g.POST("/list", view, (*gin.Context).Next, WithName("管理列表"), WithTenantOverride(), WithCrossTenant(), WithNoAudit())
+		g.GET("/detail", view, (*gin.Context).Next)
+	})
+	testCases := []struct {
+		method, path, name string
+		override           bool
+	}{
+		{method: http.MethodPost, path: "/list", name: "管理列表", override: true},
+		{method: http.MethodGet, path: "/detail", name: "客户台账"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			info, ok := routes.Lookup(tc.method, tc.path)
+			require.True(t, ok)
+			require.Equal(t, "iam:customer:view", info.Code)
+			require.Equal(t, []string{"iam:customer:get"}, info.Needs)
+			require.Equal(t, tc.name, info.Name)
+			require.Equal(t, tc.override, info.TenantOverride)
+			require.Equal(t, tc.override, info.AllowCrossTenant)
+			require.Equal(t, tc.override, info.NoAudit)
+		})
+	}
+}
+
+func TestPrivateGroup_RejectInvalidCapability(t *testing.T) {
+	testCases := []struct {
+		name    string
+		ability *Capability
+	}{
+		{name: "未声明能力"},
+		{name: "空能力对象", ability: &Capability{}},
+		{name: "外部注册表", ability: NewRegistry("other", "customer", "客户").Define("查看", "view")},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			require.Panics(t, func() {
+				Collect(func(r *Routes) {
+					g := r.Private(NewRegistry("iam", "customer", "客户"))
+					g.GET("/detail", tc.ability, (*gin.Context).Next)
+				})
+			})
+		})
 	}
 }

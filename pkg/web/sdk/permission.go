@@ -55,13 +55,28 @@ func WithClient(client *http.Client) Option {
 	}
 }
 
+// WithPathPrefix 配置路由路径前缀，统一对齐网关转发路径
+func WithPathPrefix(prefix string) Option {
+	return func(s *SDK) {
+		s.pathPrefix = normalizePathPrefix(prefix)
+	}
+}
+
+// WithServiceToken 配置微服务身份令牌，用于审计日志批量上报等服务间认证
+func WithServiceToken(token string) Option {
+	return func(s *SDK) {
+		s.serviceToken = token
+	}
+}
+
 // SDK 提供登录验证、权限鉴权与内生合规审计的统一集成 SDK
 type SDK struct {
-	baseURL    string
-	client     *http.Client
-	logger     *elog.Component
-	pathPrefix string
-	batcher    *batcher.Batcher[OperationRecord]
+	baseURL      string
+	client       *http.Client
+	logger       *elog.Component
+	pathPrefix   string
+	serviceToken string
+	batcher      *batcher.Batcher[OperationRecord]
 }
 
 // NewSDK 创建鉴权 SDK 实例 (服务名将通过 capability 自动感知识别)
@@ -148,11 +163,6 @@ func (s *SDK) flushAuditBatch(ctx context.Context, batch []OperationRecord) erro
 		return fmt.Errorf("审计批次未确认，业务码 %d", res.Code)
 	}
 	return nil
-}
-
-func (s *SDK) WithPathPrefix(prefix string) *SDK {
-	s.pathPrefix = normalizePathPrefix(prefix)
-	return s
 }
 
 type checkLoginResp struct {
@@ -370,6 +380,9 @@ func (s *SDK) doRequest(ctx context.Context, path string, body any, headers http
 	req.Header.Set("Content-Type", "application/json")
 	for k, v := range headers {
 		req.Header[k] = v
+	}
+	if s.serviceToken != "" && req.Header.Get("Authorization") == "" {
+		req.Header.Set("Authorization", "Bearer "+s.serviceToken)
 	}
 
 	resp, err := s.client.Do(req)

@@ -85,15 +85,19 @@ func TestTenantOverride(t *testing.T) {
 					},
 				},
 				func(r *capability.Routes) {
-					priv := r.Protected(reg, "/api")
+					priv := r.Private(reg, "/api")
 					serve := func(c *gin.Context) {
 						handlerRun = true
 						gotTenantID = ctxutil.GetTenantID(c.Request.Context()).Int64()
 						gotOriginTID = ctxutil.GetOriginTenantID(c.Request.Context()).Int64()
 						c.Status(http.StatusNoContent)
 					}
-					priv.GET("/normal", "normal", "普通路由", serve)
-					priv.GET("/override", "override", "跨租户路由", serve).TenantOverride()
+					priv.GET("/normal", priv.Define("普通路由", "normal"), serve)
+					priv.GET("/override",
+						priv.Define("跨租户路由", "override"),
+						serve,
+						capability.WithTenantOverride(),
+					)
 				},
 			)
 

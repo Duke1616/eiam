@@ -35,8 +35,8 @@ func TestLocalWebRouteGroups(t *testing.T) {
 		},
 		func(r *capability.Routes) {
 			r.Public().GET("/public", serve)
-			r.Authenticated().GET("/profile", serve, capabilities.Define("资料", "profile").NoSync().Route())
-			r.Protected(capabilities).GET("/private/:id", "detail", "资源", serve)
+			r.Identity().GET("/profile", serve, capabilities.Define("资料", "profile").NoSync().Route())
+			r.Private(capabilities).GET("/private/:id", capabilities.Define("资源", "detail"), serve)
 		},
 	)
 

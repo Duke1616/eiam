@@ -82,3 +82,29 @@ func TestFromSyncRequestDeduplicatesBindings(t *testing.T) {
 		t.Fatalf("expected duplicate URNs to be deduplicated, got: %#v", snap.Bindings["test:view"])
 	}
 }
+
+func TestSnapshotRejectsCrossServicePermissionAndInvalidScope(t *testing.T) {
+	t.Run("禁止跨服务上报权限码", func(t *testing.T) {
+		snap := Snapshot{
+			Service: "evil",
+			Permissions: []domain.Permission{
+				{Code: "iam:identity_source:save", Scope: domain.ScopeTenant},
+			},
+		}
+		if err := snap.Validate(); err == nil {
+			t.Fatal("expected cross-service permission code to be rejected")
+		}
+	})
+
+	t.Run("禁止非法 scope 取值", func(t *testing.T) {
+		snap := Snapshot{
+			Service: "evil",
+			Permissions: []domain.Permission{
+				{Code: "evil:item:view", Scope: "global"},
+			},
+		}
+		if err := snap.Validate(); err == nil {
+			t.Fatal("expected invalid scope to be rejected")
+		}
+	})
+}

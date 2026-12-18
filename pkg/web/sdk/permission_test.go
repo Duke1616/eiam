@@ -38,7 +38,7 @@ func TestAuthorizeWithRoutes(t *testing.T) {
 	handler := func(ctx *gin.Context) { ctx.Status(http.StatusNoContent) }
 	reg := capability.NewRegistry("task", "manager", "任务管理")
 	routes := client.MountRoutes(engine, func(r *Routes) {
-		r.Protected(reg, "/tasks").GET("/:id", "get", "任务详情", handler)
+		r.Private(reg, "/tasks").GET("/:id", reg.Define("任务详情", "get"), handler)
 	})
 	engine.GET("/undeclared", client.AuthorizeWithRoutes(routes), handler)
 
@@ -96,7 +96,7 @@ func TestResolvePolicyPath(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			s := NewSDKWithURL("http://127.0.0.1:9000", WithTimeout(2*time.Second)).WithPathPrefix(tc.prefix)
+			s := NewSDKWithURL("http://127.0.0.1:9000", WithTimeout(2*time.Second), WithPathPrefix(tc.prefix))
 			assert.Equal(t, tc.expected, s.resolvePolicyPath(tc.input))
 		})
 	}
@@ -121,10 +121,13 @@ func TestCheckPolicyInjectsVerifiedDecision(t *testing.T) {
 	registry := capability.NewRegistry("sdk-test", "row", "SDK test")
 	engine := gin.New()
 	NewSDKWithURL(authorizationServer.URL).MountRoutes(engine, func(r *Routes) {
-		r.Protected(registry).GET("/rows", "list", "List rows", func(ctx *gin.Context) {
-			received, _ = pbac.DecisionFromContext(ctx.Request.Context())
-			ctx.Status(http.StatusNoContent)
-		}).AccessScope("rows")
+		r.Private(registry).GET("/rows",
+			registry.Define("List rows", "list").AccessScope("rows"),
+			func(ctx *gin.Context) {
+				received, _ = pbac.DecisionFromContext(ctx.Request.Context())
+				ctx.Status(http.StatusNoContent)
+			},
+		)
 	})
 
 	response := httptest.NewRecorder()
@@ -180,10 +183,13 @@ func TestCheckPolicyRejections(t *testing.T) {
 			registry := capability.NewRegistry("sdk-test", "row", "SDK test")
 			engine := gin.New()
 			NewSDKWithURL(authorizationServer.URL).MountRoutes(engine, func(r *Routes) {
-				r.Protected(registry).GET("/rows", "list", "List rows", func(ctx *gin.Context) {
-					called = true
-					ctx.Status(http.StatusNoContent)
-				}).AccessScope(tc.handlerProfile)
+				r.Private(registry).GET("/rows",
+					registry.Define("List rows", "list").AccessScope(tc.handlerProfile),
+					func(ctx *gin.Context) {
+						called = true
+						ctx.Status(http.StatusNoContent)
+					},
+				)
 			})
 
 			response := httptest.NewRecorder()
@@ -220,7 +226,7 @@ func TestStandardHeadersForwarded(t *testing.T) {
 	registry := capability.NewRegistry("sdk-test", "row", "SDK test")
 	engine := gin.New()
 	NewSDKWithURL(authServer.URL).MountRoutes(engine, func(r *Routes) {
-		r.Protected(registry).GET("/rows", "list", "List rows", func(ctx *gin.Context) {
+		r.Private(registry).GET("/rows", registry.Define("List rows", "list"), func(ctx *gin.Context) {
 			ctx.Status(http.StatusOK)
 		})
 	})
@@ -307,7 +313,7 @@ func TestMountRoutes(t *testing.T) {
 			reg := capability.NewRegistry("task", "manager", "任务管理")
 			registry := client.MountRoutes(engine, func(routes *Routes) {
 				routes.Public().GET("/public", handler)
-				routes.Authenticated().GET("/login-only", handler)
+				routes.Identity().GET("/login-only", handler)
 				authorized := routes.Authorized().Group("/tasks", func(c *gin.Context) {
 					ctx := c.Request.Context()
 					assert.EqualValues(t, 42, ctxutil.GetUserID(ctx).Int64())
