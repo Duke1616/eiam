@@ -49,8 +49,15 @@ func (s *tokenService) GenerateToken(ctx context.Context, serviceName string) (s
 	}
 
 	// 前置校验：服务 code 必须在服务目录中已登记
-	if _, err := s.serviceRepo.GetByCode(ctx, serviceName); err != nil {
+	svc, err := s.serviceRepo.GetByCode(ctx, serviceName)
+	if err != nil {
 		return "", fmt.Errorf("微服务 [%s] 在服务目录中不存在，请先完成注册: %w", serviceName, err)
+	}
+	// 平台内置服务按 eiam:"shared:category='platform'" 对所有租户可见，若不额外拦截，
+	// 租户即可签发平台服务的自发现令牌，再借资产同步改写平台服务的权限点与接口资产。
+	// 其他租户的外部服务由多租户插件在查询层隔离，此处查不到，无需重复判定归属。
+	if tid := ctxutil.GetTenantID(ctx).Int64(); tid != ctxutil.SystemTenantID && svc.IsPlatform() {
+		return "", fmt.Errorf("微服务 [%s] 不属于当前租户空间，禁止签发令牌: %w", serviceName, errs.ErrServiceNotVisible)
 	}
 
 	randomPart, err := generateRandomHex(32)

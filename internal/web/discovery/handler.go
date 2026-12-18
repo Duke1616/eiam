@@ -25,12 +25,11 @@ type Handler struct {
 
 func NewHandler(svc discovery.IDiscoveryService, tokenSvc discovery.ITokenService, resSvc resource.IResourceService) *Handler {
 	return &Handler{
-		IRegistry: capability.NewRegistry("iam", "service", "服务接入管理").
-			DefaultScope(capability.ScopeSystem),
-		svc:      svc,
-		tokenSvc: tokenSvc,
-		resSvc:   resSvc,
-		logger:   elog.DefaultLogger.With(elog.FieldComponent("discovery-handler")),
+		IRegistry: capability.NewRegistry("iam", "service", "服务接入管理"),
+		svc:       svc,
+		tokenSvc:  tokenSvc,
+		resSvc:    resSvc,
+		logger:    elog.DefaultLogger.With(elog.FieldComponent("discovery-handler")),
 	}
 }
 

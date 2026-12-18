@@ -174,7 +174,8 @@ func (s *resourceService) RegisterExternalService(ctx context.Context, svc domai
 	if slices.Contains(reservedPlatformServiceCodes, strings.ToLower(code)) {
 		return domain.Service{}, fmt.Errorf("服务标识 [%s] 为平台核心服务保留字，禁止占用", code)
 	}
-	if existing, err := s.svcRepo.GetByCode(ctx, code); err == nil && existing.ID > 0 {
+	// 服务码全局唯一，重名检查必须跨租户，否则只能撞唯一索引抛出原始数据库错误
+	if existing, err := s.svcRepo.GetByCode(gormx.IgnoreTenantContext(ctx), code); err == nil && existing.ID > 0 {
 		return domain.Service{}, fmt.Errorf("服务标识 [%s] 已存在", code)
 	}
 
