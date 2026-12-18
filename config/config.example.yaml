@@ -44,7 +44,7 @@ identity:
 discovery:
   # 微服务 API 资产自发现注册端点认证
   # 密钥通过 `eiam token gen --service <name>` 命令生成
-  auth_enabled: false # 是否强制校验微服务上报 Token
+  auth_enabled: true # 是否强制校验微服务上报 Token；仅演示环境可设为 false
 
 casbin:
   # Casbin 权限层级图缓存

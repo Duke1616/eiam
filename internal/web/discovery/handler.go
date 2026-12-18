@@ -167,13 +167,13 @@ func (h *Handler) Sync(ctx *ginx.Context, req capability.SyncRequest) (ginx.Resu
 		return ErrInvalidService, nil
 	}
 
-	// 准入守卫：未登记的服务禁止直接同步；所有服务（含平台内置与外部服务）均必须携带与目标服务匹配的令牌。
+	// 准入守卫：强制令牌时必须携带与目标服务匹配的令牌；关闭认证的演示环境免除令牌，但仍要求服务已登记。
 	expectedService, hasToken := middleware.AuthorizedService(ctx.Context)
-	if !hasToken {
+	if !hasToken && middleware.ServiceTokenRequired() {
 		ctx.AbortWithStatusJSON(http.StatusUnauthorized, ErrInvalidToken)
 		return ginx.Result{}, nil
 	}
-	if expectedService != req.Service {
+	if hasToken && expectedService != req.Service {
 		return ErrServiceMismatch, nil
 	}
 	if h.resSvc != nil {
