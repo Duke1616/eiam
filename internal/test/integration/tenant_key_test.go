@@ -47,6 +47,7 @@ func (s *TenantKeySuite) TestTenantKey_Lifecycle() {
 	ctx := context.Background()
 
 	// 1. 创建租户并验证是否自动生成了 API Key
+	seedActiveUser(s.T(), s.db, 1001, "owner_user")
 	tenantID, err := s.tenantSvc.CreateTenant(ctx, "测试租户", "test-tenant", "owner_user", 1001)
 	s.NoError(err)
 	s.True(tenantID > 0)
@@ -94,6 +95,7 @@ func (s *TenantKeySuite) TestInitPersonalTenant_Lifecycle() {
 	ctx := context.Background()
 
 	// 1. 初始化个人空间并验证是否生成了凭证
+	seedActiveUser(s.T(), s.db, 1002, "personal_user")
 	tenantID, err := s.tenantSvc.InitPersonalTenant(ctx, 1002, "personal_user")
 	s.NoError(err)
 	s.True(tenantID > 0)

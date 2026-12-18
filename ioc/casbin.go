@@ -2,7 +2,11 @@ package ioc
 
 import (
 	"fmt"
+	"log"
 	"time"
+
+	"github.com/Duke1616/eiam/internal/repository"
+	"github.com/casbin/casbin/v2/persist"
 
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/casbin/casbin/v2"
@@ -34,52 +38,33 @@ m = g(r.sub, p.sub, "ANY") && r.obj == p.obj`
 )
 
 // InitCasbin 初始化 Casbin SyncedEnforcer
-func InitCasbin(casbinDB *gorm.DB) *casbin.SyncedEnforcer {
+func InitCasbin(casbinDB *gorm.DB, w persist.Watcher) *casbin.SyncedEnforcer {
 	adapter, err := gormAdapter.NewAdapterByDB(casbinDB)
 	if err != nil {
-		fmt.Printf("警告: 初始化 Casbin Adapter 失败: %v\n", err)
-		return nil
+		panic(fmt.Errorf("初始化 Casbin Adapter 失败: %w", err))
 	}
 
 	m, err := model.NewModelFromString(rbacModel)
 	if err != nil {
-		fmt.Printf("警告: Casbin 模型解析失败: %v\n", err)
-		return nil
-	}
-
-	type RedisConfig struct {
-		Addr     string `mapstructure:"addr"`
-		DB       int    `mapstructure:"db"`
-		UserName string `mapstructure:"username"`
-		Password string `mapstructure:"password"`
-	}
-	var cfg RedisConfig
-	if err = viper.UnmarshalKey("casbin.redis", &cfg); err != nil {
-		fmt.Printf("警告: 无法读取 Redis 配置: %v\n", err)
-	}
-
-	w, err := redisWatcher.NewWatcher(cfg.Addr, redisWatcher.WatcherOptions{
-		Options: redis.Options{
-			DB:       cfg.DB,
-			Password: cfg.Password,
-		},
-		Channel: "/casbin",
-	})
-	if err != nil {
-		panic(err)
+		panic(fmt.Errorf("Casbin 模型解析失败: %w", err))
 	}
 
 	enforcer, err := casbin.NewSyncedEnforcer(m, adapter)
 	if err != nil {
-		fmt.Printf("警告: Enforcer 初始化失败: %v\n", err)
-		return nil
+		panic(fmt.Errorf("Enforcer 初始化失败: %w", err))
 	}
 
-	_ = enforcer.SetWatcher(w)
-	_ = w.SetUpdateCallback(func(rev string) {
+	if err = enforcer.SetWatcher(w); err != nil {
+		panic(fmt.Errorf("注册权限监听器失败: %w", err))
+	}
+	if err = w.SetUpdateCallback(func(rev string) {
 		// NOTE: 收到分布式集群其他实例的策略变更通知时，必须重新加载策略以保证多实例一致性
-		_ = enforcer.LoadPolicy()
-	})
+		if err := enforcer.LoadPolicy(); err != nil {
+			log.Printf("重新加载角色关系失败: %v", err)
+		}
+	}); err != nil {
+		panic(fmt.Errorf("注册角色同步回调失败: %w", err))
+	}
 
 	enforcer.EnableLog(false)
 	if err = enforcer.LoadPolicy(); err != nil {
@@ -98,4 +83,41 @@ func InitCasbin(casbinDB *gorm.DB) *casbin.SyncedEnforcer {
 	return enforcer
 }
 
+func InitRoleWatcher() persist.Watcher {
+	type RedisConfig struct {
+		Addr     string `mapstructure:"addr"`
+		DB       int    `mapstructure:"db"`
+		UserName string `mapstructure:"username"`
+		Password string `mapstructure:"password"`
+	}
+	var cfg RedisConfig
+	if err := viper.UnmarshalKey("casbin.redis", &cfg); err != nil {
+		panic(fmt.Errorf("读取 Casbin Redis 配置失败: %w", err))
+	}
 
+	w, err := redisWatcher.NewWatcher(cfg.Addr, redisWatcher.WatcherOptions{
+		Options: redis.Options{
+			DB:       cfg.DB,
+			Username: cfg.UserName,
+			Password: cfg.Password,
+		},
+		Channel: "/casbin",
+	})
+	if err != nil {
+		panic(err)
+	}
+
+	return w
+}
+
+// InitRoleNotifier 关系已提交，刷新失败不能向调用者谎报事务回滚；定时加载兜底。
+func InitRoleNotifier(en *casbin.SyncedEnforcer, w persist.Watcher) repository.RoleChangeNotifier {
+	return func() {
+		if err := en.LoadPolicy(); err != nil {
+			log.Printf("提交后刷新角色关系失败: %v", err)
+		}
+		if err := w.Update(); err != nil {
+			log.Printf("通知其他节点刷新角色关系失败: %v", err)
+		}
+	}
+}

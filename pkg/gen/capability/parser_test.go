@@ -56,7 +56,7 @@ func (h *Handler) Routes(server *gin.Engine) {
 	assert.Contains(t, graph.Actions, "iam:demo:view")
 	assert.Contains(t, graph.Actions, "iam:demo:get")
 	assert.Contains(t, graph.Actions, "iam:demo:edit")
-	assert.Contains(t, graph.Actions, "iam:demo.child:sync")
+	assert.Contains(t, graph.Actions, "iam:child:sync")
 
 	editAct := graph.Actions["iam:demo:edit"]
 	require.NotNil(t, editAct)
@@ -79,7 +79,7 @@ func (h *Handler) Routes(server *gin.Engine) {
 	require.NoError(t, err)
 	assert.Contains(t, string(goBytes), "var Demo = struct")
 	assert.Contains(t, string(goBytes), "iam:demo:edit")
-	assert.Contains(t, string(goBytes), "iam:demo.child:sync")
+	assert.Contains(t, string(goBytes), "iam:child:sync")
 
 	docBytes, err := os.ReadFile(docPath)
 	require.NoError(t, err)

@@ -3,6 +3,7 @@ package idp
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 
@@ -20,7 +21,7 @@ func TestHandler_RouteRegistration(t *testing.T) {
 	assert.NotNil(t, hdl)
 
 	// 测试统一路由注册不 panic
-	capability.Mount(server, capability.MountOptions{}, func(r *capability.Routes) {
+	capability.Mount(server, capability.MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *capability.Routes) {
 		r.MountHandlers(hdl)
 	})
 
@@ -68,58 +69,41 @@ func TestHandler_RouteRegistration(t *testing.T) {
 	}
 }
 
-func TestHandler_RewriteMiddleware(t *testing.T) {
+func TestHandler_ConsentRoutesMountedOnIdentityTier(t *testing.T) {
 	gin.SetMode(gin.TestMode)
+	server := gin.New()
+
+	hdl := NewHandler(nil, nil, nil, nil)
+	// 以拒绝型身份中间件区分路由分层：consent 落在 Authenticated 组，公开协议组不受该链影响
+	capability.Mount(server, capability.MountOptions{
+		Authorize: []gin.HandlerFunc{(*gin.Context).Next},
+		Identity: []gin.HandlerFunc{func(c *gin.Context) {
+			c.AbortWithStatus(http.StatusUnauthorized)
+		}},
+	}, func(r *capability.Routes) {
+		r.MountHandlers(hdl)
+	})
 
 	testCases := []struct {
-		name         string
-		incomingPath string
-		expectedPath string
+		name string
+		req  *http.Request
 	}{
 		{
-			name:         "OIDC Discovery 端点透明重写",
-			incomingPath: "/api/.well-known/openid-configuration",
-			expectedPath: "/.well-known/openid-configuration",
+			name: "GET consent",
+			req:  httptest.NewRequest(http.MethodGet, "/api/idp/consent?consent_id=abc", nil),
 		},
 		{
-			name:         "OAuth2 JWKS 端点透明重写",
-			incomingPath: "/api/oauth/v2/jwks",
-			expectedPath: "/oauth/v2/jwks",
-		},
-		{
-			name:         "CAS Login 端点透明重写",
-			incomingPath: "/api/cas/login",
-			expectedPath: "/cas/login",
-		},
-		{
-			name:         "SAML SSO 端点透明重写",
-			incomingPath: "/api/saml/sso",
-			expectedPath: "/saml/sso",
+			name: "POST consent",
+			req:  httptest.NewRequest(http.MethodPost, "/api/idp/consent", strings.NewReader("consent_id=abc&approved=true")),
 		},
 	}
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			server := gin.New()
-			var recordedPath string
-
-			hdl := NewHandler(nil, nil, nil, nil)
-			server.Use(ProtocolPathMiddleware())
-			capability.Mount(server, capability.MountOptions{}, func(r *capability.Routes) {
-				r.MountHandlers(hdl)
-			})
-
-			// 挂载后置探针中间件记录重写后的 URL Path
-			server.Use(func(c *gin.Context) {
-				recordedPath = c.Request.URL.Path
-				c.AbortWithStatus(http.StatusOK)
-			})
-
-			req, _ := http.NewRequest(http.MethodGet, tc.incomingPath, nil)
+			tc.req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 			w := httptest.NewRecorder()
-			server.ServeHTTP(w, req)
-
-			assert.Equal(t, tc.expectedPath, recordedPath)
+			server.ServeHTTP(w, tc.req)
+			assert.Equal(t, http.StatusUnauthorized, w.Code)
 		})
 	}
 }

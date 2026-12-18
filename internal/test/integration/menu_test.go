@@ -162,6 +162,7 @@ func (s *MenuTreeSuite) TestGetAuthorizedMenus() {
 
 			s.ensureAdminRole(context.Background())
 
+			seedActiveUser(s.T(), s.db, s.testUid, fmt.Sprintf("user_%d", s.testUid))
 			tid, err := s.tenantSvc.CreateTenant(context.Background(), "测试中心", "test-center", fmt.Sprintf("user_%d", s.testUid), s.testUid)
 			require.NoError(s.T(), err)
 			ctx := ctxutil.WithTenantID(context.Background(), tid)
@@ -218,6 +219,7 @@ func (s *MenuTreeSuite) TestGetMenusByURNs() {
 			defer s.clearAll()
 			s.ensureAdminRole(context.Background())
 
+			seedActiveUser(s.T(), s.db, s.testUid, fmt.Sprintf("user_%d", s.testUid))
 			tid, err := s.tenantSvc.CreateTenant(context.Background(), "测试中心", "test-center", fmt.Sprintf("user_%d", s.testUid), s.testUid)
 			require.NoError(s.T(), err)
 			ctx := ctxutil.WithTenantID(context.Background(), tid)

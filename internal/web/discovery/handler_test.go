@@ -64,7 +64,7 @@ func TestDiscoveryHandler_AuthAndHashCache(t *testing.T) {
 		hdl := NewHandler(mockSvc, mockSvc, nil)
 
 		engine := gin.New()
-		capability.Mount(engine, capability.MountOptions{}, func(r *capability.Routes) { r.MountHandlers(hdl) })
+		capability.Mount(engine, capability.MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *capability.Routes) { r.MountHandlers(hdl) })
 
 		reqBody, _ := json.Marshal(capability.SyncRequest{Service: "ecmdb"})
 		req, _ := http.NewRequest(http.MethodPost, "/api/v1/discovery/sync", bytes.NewReader(reqBody))
@@ -85,7 +85,7 @@ func TestDiscoveryHandler_AuthAndHashCache(t *testing.T) {
 		hdl := NewHandler(mockSvc, mockSvc, nil)
 
 		engine := gin.New()
-		capability.Mount(engine, capability.MountOptions{}, func(r *capability.Routes) { r.MountHandlers(hdl) })
+		capability.Mount(engine, capability.MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *capability.Routes) { r.MountHandlers(hdl) })
 
 		reqBody, _ := json.Marshal(capability.SyncRequest{Service: "order-service"})
 		req, _ := http.NewRequest(http.MethodPost, "/api/v1/discovery/sync", bytes.NewReader(reqBody))
@@ -109,7 +109,7 @@ func TestDiscoveryHandler_AuthAndHashCache(t *testing.T) {
 		hdl := NewHandler(mockSvc, mockSvc, nil)
 
 		engine := gin.New()
-		capability.Mount(engine, capability.MountOptions{}, func(r *capability.Routes) { r.MountHandlers(hdl) })
+		capability.Mount(engine, capability.MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *capability.Routes) { r.MountHandlers(hdl) })
 
 		reqBody, _ := json.Marshal(capability.SyncRequest{Service: "ecmdb"})
 		req, _ := http.NewRequest(http.MethodPost, "/api/v1/discovery/sync", bytes.NewReader(reqBody))
@@ -135,7 +135,7 @@ func TestDiscoveryHandler_AuthAndHashCache(t *testing.T) {
 		hdl := NewHandler(mockSvc, mockSvc, nil)
 
 		engine := gin.New()
-		capability.Mount(engine, capability.MountOptions{}, func(r *capability.Routes) { r.MountHandlers(hdl) })
+		capability.Mount(engine, capability.MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *capability.Routes) { r.MountHandlers(hdl) })
 
 		// 企图使用 order-service 的 token 上报 payment-service 的资产
 		reqBody, _ := json.Marshal(capability.SyncRequest{Service: "payment-service"})
@@ -170,7 +170,7 @@ func TestDiscoveryHandler_ServiceRegistryGuard(t *testing.T) {
 		mockSvc := &mockDiscoveryService{tokens: make(map[string]string)}
 		hdl := NewHandler(mockSvc, mockSvc, resSvc)
 		engine := gin.New()
-		capability.Mount(engine, capability.MountOptions{}, func(r *capability.Routes) { r.MountHandlers(hdl) })
+		capability.Mount(engine, capability.MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *capability.Routes) { r.MountHandlers(hdl) })
 
 		body, _ := json.Marshal(capability.SyncRequest{Service: "unknown"})
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/discovery/sync", bytes.NewReader(body))
@@ -197,7 +197,7 @@ func TestDiscoveryHandler_ServiceRegistryGuard(t *testing.T) {
 
 		hdl := NewHandler(mockSvc, mockSvc, resSvc)
 		engine := gin.New()
-		capability.Mount(engine, capability.MountOptions{}, func(r *capability.Routes) { r.MountHandlers(hdl) })
+		capability.Mount(engine, capability.MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *capability.Routes) { r.MountHandlers(hdl) })
 
 		body, _ := json.Marshal(capability.SyncRequest{Service: "headscale"})
 		// 1. 无 token 被 401 拦截
@@ -229,7 +229,7 @@ func TestDiscoveryHandler_ServiceRegistryGuard(t *testing.T) {
 		mockSvc := &mockDiscoveryService{tokens: make(map[string]string)}
 		hdl := NewHandler(mockSvc, mockSvc, resSvc)
 		engine := gin.New()
-		capability.Mount(engine, capability.MountOptions{}, func(r *capability.Routes) { r.MountHandlers(hdl) })
+		capability.Mount(engine, capability.MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *capability.Routes) { r.MountHandlers(hdl) })
 
 		body, _ := json.Marshal(capability.SyncRequest{Service: "cmdb"})
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/discovery/sync", bytes.NewReader(body))

@@ -138,7 +138,7 @@ func (p *Parser) extractMetadata(file *ast.File) fileMetadata {
 
 // extractActions 分析能力定义调用链，构建受控权限点
 func (p *Parser) extractActions(file *ast.File, filePath string, meta fileMetadata, graph *Graph) {
-	seenLines := make(map[int]bool)
+	seen := make(map[token.Pos]bool)
 
 	ast.Inspect(file, func(n ast.Node) bool {
 		call, ok := n.(*ast.CallExpr)
@@ -148,15 +148,29 @@ func (p *Parser) extractActions(file *ast.File, filePath string, meta fileMetada
 
 		chain := UnwindCallChain(call)
 		defineStep := chain.Find("Define", "Capability")
-		if defineStep == nil || len(defineStep.Args) < 2 {
+		if defineStep == nil {
+			route := chain.Find("GET", "POST", "PUT", "PATCH", "DELETE", "Handle")
+			if route == nil {
+				return true
+			}
+			offset := 1
+			if route.Method == "Handle" {
+				offset++
+			}
+			if len(route.Args) != offset+3 || ExtractString(route.Args[offset]) == "" || ExtractString(route.Args[offset+1]) == "" {
+				return true
+			}
+			defineStep = &CallStep{Receiver: route.Receiver, Pos: route.Pos, Args: []ast.Expr{route.Args[offset+1], route.Args[offset]}}
+		}
+		if len(defineStep.Args) < 2 {
 			return true
 		}
 
 		line := p.fset.Position(defineStep.Pos).Line
-		if seenLines[line] {
+		if seen[defineStep.Pos] {
 			return true
 		}
-		seenLines[line] = true
+		seen[defineStep.Pos] = true
 
 		targetModule := meta.module
 		targetSubMod := meta.subModules[defineStep.Receiver]

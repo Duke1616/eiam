@@ -3,8 +3,14 @@ package dao
 import (
 	"context"
 	"fmt"
+	"maps"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Duke1616/eiam/internal/domain"
+	"github.com/Duke1616/eiam/pkg/ctxutil"
 
 	"github.com/Duke1616/eiam/pkg/pbac"
 	"gorm.io/gorm"
@@ -63,6 +69,10 @@ func (CasbinRule) TableName() string {
 //
 //go:generate mockgen -package=daomocks -destination=./mocks/permission.mock.go github.com/Duke1616/eiam/internal/repository/dao IPermissionDAO
 type IPermissionDAO interface {
+	DeleteRoleBindings(ctx context.Context, tid int64, subjects, roles []string, notify func()) error
+	PurgeUserBindings(ctx context.Context, subject string, notify func()) error
+	WithRoleGraph(ctx context.Context, tid int64, fn func(context.Context, []Role, []CasbinRule) error) error
+	InsertRoleBindings(ctx context.Context, rules []CasbinRule, notify func()) error
 	// Insert 录入单个逻辑权限定义，返回自增 ID
 	Insert(ctx context.Context, p Permission) (int64, error)
 	// BatchInsert 批量录入逻辑权限定义；以 code 为唯一键，发生冲突时更新元数据并将状态重置为 Active
@@ -341,4 +351,96 @@ func (d *PermissionDAO) DeleteBindingsByPermCodes(ctx context.Context, codes []s
 
 func (d *PermissionDAO) Transaction(ctx context.Context, fn func(ctx context.Context) error) error {
 	return doTx(ctx, d.db, fn)
+}
+
+// 调用方已经在同一事务内锁定用户。时间戳不参与去重，避免重复请求写入多份关系。
+func (d *PermissionDAO) InsertRoleBindings(ctx context.Context, rules []CasbinRule, notify func()) error {
+	if len(rules) == 0 {
+		return nil
+	}
+	hooks, ok := ctx.Value(commitKey{}).(*commitHooks)
+	if !ok || notify == nil {
+		return fmt.Errorf("写入用户角色关系需要事务和提交回调")
+	}
+	type key struct{ subject, role, tenant string }
+	subjects := make(map[string]struct{})
+	tenants := make(map[string]struct{})
+	for _, r := range rules {
+		subjects[r.V0] = struct{}{}
+		tenants[r.V2] = struct{}{}
+	}
+	db := d.getDB(ctx)
+	var existing []CasbinRule
+	if err := db.Select("v0", "v1", "v2").Where("ptype = ? AND v0 IN ? AND v2 IN ?", "g", slices.Collect(maps.Keys(subjects)), slices.Collect(maps.Keys(tenants))).Find(&existing).Error; err != nil {
+		return fmt.Errorf("查询用户角色关系: %w", err)
+	}
+	seen := make(map[key]struct{}, len(existing))
+	for _, r := range existing {
+		seen[key{r.V0, r.V1, r.V2}] = struct{}{}
+	}
+	pending := make([]CasbinRule, 0, len(rules))
+	for _, r := range rules {
+		k := key{r.V0, r.V1, r.V2}
+		if _, ok := seen[k]; ok {
+			continue
+		}
+		seen[k] = struct{}{}
+		pending = append(pending, r)
+	}
+	if len(pending) == 0 {
+		return nil
+	}
+	if err := db.CreateInBatches(&pending, 500).Error; err != nil {
+		return fmt.Errorf("批量保存角色关系: %w", err)
+	}
+	hooks.add(notify)
+	return nil
+}
+
+// 不同实例的 Casbin 内存视图可能不同，写入继承边时锁定可见角色并在事务内读取最新关系。
+func (d *PermissionDAO) WithRoleGraph(ctx context.Context, tid int64, fn func(context.Context, []Role, []CasbinRule) error) error {
+	return doTx(ctx, d.db, func(txCtx context.Context) error {
+		db := d.getDB(txCtx)
+		var roles []Role
+		lock := clause.Locking{Strength: "UPDATE"}
+		if err := db.Clauses(lock).Select("id", "code").Order("id").Find(&roles).Error; err != nil {
+			return fmt.Errorf("锁定可见角色: %w", err)
+		}
+		var rules []CasbinRule
+		tenants := []string{strconv.FormatInt(tid, 10), ctxutil.SystemTenantIDStr}
+		if err := db.Clauses(lock).Where("ptype = ? AND v2 IN ? AND v0 LIKE ? AND v1 LIKE ?", "g", tenants, domain.PrefixRole+"%", domain.PrefixRole+"%").Find(&rules).Error; err != nil {
+			return fmt.Errorf("读取角色继承关系: %w", err)
+		}
+		return fn(txCtx, roles, rules)
+	})
+}
+
+func (d *PermissionDAO) DeleteRoleBindings(ctx context.Context, tid int64, subjects, roles []string, notify func()) error {
+	if tid <= 0 {
+		return fmt.Errorf("撤销角色绑定缺少租户")
+	}
+	if len(subjects) == 0 || len(roles) == 0 {
+		return nil
+	}
+	return doTx(ctx, d.db, func(txCtx context.Context) error {
+		result := d.getDB(txCtx).Where("ptype = ? AND v2 = ? AND v0 IN ? AND v1 IN ?", "g", strconv.FormatInt(tid, 10), subjects, roles).Delete(&CasbinRule{})
+		if result.Error != nil {
+			return fmt.Errorf("撤销角色关系: %w", result.Error)
+		}
+		txCtx.Value(commitKey{}).(*commitHooks).add(notify)
+		return nil
+	})
+}
+
+// 注销账号需清除所有租户的用户关系，不能把组或角色当作用户清除。
+func (d *PermissionDAO) PurgeUserBindings(ctx context.Context, subject string, notify func()) error {
+	hooks, ok := ctx.Value(commitKey{}).(*commitHooks)
+	if !ok || !strings.HasPrefix(subject, domain.PrefixUser) || subject == domain.PrefixUser {
+		return fmt.Errorf("清理账号关系必须在注销事务中指定有效用户")
+	}
+	if err := d.getDB(ctx).Where("ptype = ? AND v0 = ?", "g", subject).Delete(&CasbinRule{}).Error; err != nil {
+		return fmt.Errorf("清除用户关系: %w", err)
+	}
+	hooks.add(notify)
+	return nil
 }

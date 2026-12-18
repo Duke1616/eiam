@@ -14,7 +14,6 @@ import (
 	reflect "reflect"
 
 	domain "github.com/Duke1616/eiam/internal/domain"
-	dao "github.com/Duke1616/eiam/internal/repository/dao"
 	gomock "go.uber.org/mock/gomock"
 )
 
@@ -291,20 +290,20 @@ func (mr *MockIPermissionRepositoryMockRecorder) ListAllPermissions(ctx any) *go
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListAllPermissions", reflect.TypeOf((*MockIPermissionRepository)(nil).ListAllPermissions), ctx)
 }
 
-// ListCasbinRules mocks base method.
-func (m *MockIPermissionRepository) ListCasbinRules(ctx context.Context, tid, offset, limit int64, v0Prefix, v1Prefix, keyword string) ([]dao.CasbinRule, int64, error) {
+// ListRoleBindings mocks base method.
+func (m *MockIPermissionRepository) ListRoleBindings(ctx context.Context, tid, offset, limit int64, v0Prefix, v1Prefix, keyword string) ([]domain.RoleBinding, int64, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ListCasbinRules", ctx, tid, offset, limit, v0Prefix, v1Prefix, keyword)
-	ret0, _ := ret[0].([]dao.CasbinRule)
+	ret := m.ctrl.Call(m, "ListRoleBindings", ctx, tid, offset, limit, v0Prefix, v1Prefix, keyword)
+	ret0, _ := ret[0].([]domain.RoleBinding)
 	ret1, _ := ret[1].(int64)
 	ret2, _ := ret[2].(error)
 	return ret0, ret1, ret2
 }
 
-// ListCasbinRules indicates an expected call of ListCasbinRules.
-func (mr *MockIPermissionRepositoryMockRecorder) ListCasbinRules(ctx, tid, offset, limit, v0Prefix, v1Prefix, keyword any) *gomock.Call {
+// ListRoleBindings indicates an expected call of ListRoleBindings.
+func (mr *MockIPermissionRepositoryMockRecorder) ListRoleBindings(ctx, tid, offset, limit, v0Prefix, v1Prefix, keyword any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListCasbinRules", reflect.TypeOf((*MockIPermissionRepository)(nil).ListCasbinRules), ctx, tid, offset, limit, v0Prefix, v1Prefix, keyword)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ListRoleBindings", reflect.TypeOf((*MockIPermissionRepository)(nil).ListRoleBindings), ctx, tid, offset, limit, v0Prefix, v1Prefix, keyword)
 }
 
 // MarkPermissionsAsOrphan mocks base method.

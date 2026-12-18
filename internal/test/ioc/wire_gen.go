@@ -7,12 +7,12 @@
 package testioc
 
 import (
+	"github.com/Duke1616/eiam/internal/authz"
 	"github.com/Duke1616/eiam/internal/pkg/searcher"
 	"github.com/Duke1616/eiam/internal/repository"
 	"github.com/Duke1616/eiam/internal/repository/cache"
 	"github.com/Duke1616/eiam/internal/repository/dao"
 	"github.com/Duke1616/eiam/internal/service/permission"
-	"github.com/Duke1616/eiam/internal/service/permission/checker"
 	"github.com/Duke1616/eiam/internal/service/policy"
 	"github.com/Duke1616/eiam/internal/service/resource"
 	"github.com/Duke1616/eiam/internal/service/role"
@@ -25,7 +25,8 @@ import (
 func InitPermissionSuiteDeps() (*PermissionSuiteDeps, error) {
 	db := InitDB()
 	cmdable := InitRedis()
-	syncedEnforcer := ioc.InitCasbin(db)
+	watcher := ioc.InitRoleWatcher()
+	syncedEnforcer := ioc.InitCasbin(db, watcher)
 	iTenantDAO := dao.NewTenantDAO(db)
 	iTenantRepository := repository.NewTenantRepository(iTenantDAO)
 	iUserDAO := dao.NewUserDAO(db)
@@ -40,13 +41,15 @@ func InitPermissionSuiteDeps() (*PermissionSuiteDeps, error) {
 	iPermissionDAO := dao.NewPermissionDAO(db)
 	iPermissionCache := cache.NewPermissionCache(cmdable)
 	iPermissionRepository := repository.NewPermissionRepository(iPermissionDAO, iPermissionCache)
-	iBoundaryChecker := checker.NewBoundaryChecker(iPermissionRepository)
+	iBoundaryChecker := authz.NewBoundaryChecker(iPermissionRepository)
 	iPolicyService := policy.NewPolicyService(iPolicyRepository, iBoundaryChecker)
 	iRoleService := role.NewRoleService(iRoleRepository, iPolicyService, iBoundaryChecker, syncedEnforcer)
 	iTenantKeyDAO := dao.NewTenantKeyDAO(db)
 	iTenantKeyRepository := repository.NewTenantKeyRepository(iTenantKeyDAO)
 	iTenantKeyService := tenant.NewTenantKeyService(iTenantKeyRepository)
-	iTenantService := tenant.NewTenantService(iTenantRepository, iUserRepository, iRoleService, syncedEnforcer, iTenantKeyService)
+	roleChangeNotifier := ioc.InitRoleNotifier(syncedEnforcer, watcher)
+	iRoleBindingRepository := repository.NewRoleBindingRepository(iPermissionDAO, roleChangeNotifier)
+	iTenantService := tenant.NewTenantService(iTenantRepository, iUserRepository, iRoleService, syncedEnforcer, iTenantKeyService, iRoleBindingRepository)
 	iResourceDAO := dao.NewResourceDAO(db)
 	iResourceCache := cache.NewResourceCache(cmdable)
 	iResourceRepository := repository.NewResourceRepository(iResourceDAO, iResourceCache)
@@ -55,7 +58,7 @@ func InitPermissionSuiteDeps() (*PermissionSuiteDeps, error) {
 	iResourceService := resource.NewResourceService(iResourceRepository, iServiceRepository, iPermissionRepository)
 	iSubjectRegistry := ProvideTestSubjectRegistry()
 	iAuthorizer := ioc.InitOPA()
-	iPermissionService := permission.NewPermissionService(syncedEnforcer, iPolicyService, iRoleService, iSubjectRegistry, iResourceService, iPermissionRepository, iAuthorizer, iBoundaryChecker, iTenantRepository, iUserRepository)
+	iPermissionService := permission.NewPermissionService(syncedEnforcer, iPolicyService, iRoleService, iSubjectRegistry, iResourceService, iPermissionRepository, iAuthorizer, iBoundaryChecker, iTenantRepository, iUserRepository, iRoleBindingRepository)
 	permissionSuiteDeps := &PermissionSuiteDeps{
 		DB:           db,
 		Redis:        cmdable,

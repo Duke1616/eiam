@@ -74,6 +74,7 @@ func TestTenantOverride(t *testing.T) {
 
 			routes.Mount(
 				capability.MountOptions{
+					Authorize: []gin.HandlerFunc{(*gin.Context).Next},
 					Identity: []gin.HandlerFunc{
 						func(c *gin.Context) {
 							ctx := ctxutil.WithUserInfo(c.Request.Context(), 10, tc.originTid, "tester")

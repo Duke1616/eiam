@@ -35,13 +35,26 @@ type WebServer struct {
 	Routes *capability.RouteRegistry
 }
 
-func InitGinWebServer(sp session.Provider, listener net.Listener, mdls []gin.HandlerFunc,
-	userHdl *user.Handler, policyHdl *policy.Handler,
+type webRoutes func(*capability.Routes)
+
+// 运行服务和离线契约校验必须经过相同的模块装配入口。
+func initWebRoutes(userHdl *user.Handler, policyHdl *policy.Handler,
 	tenantHdl *tenanthdl.Handler, permissionHdl *permissionhdl.Handler,
 	roleHdl *rolehdl.Handler,
 	deptHdl *department.Handler, groupHdl *group.Handler,
 	identitySourceHdl *idhdl.Handler, invitationHdl *invitationhdl.Handler,
-	discoveryHdl *discovery.Handler, auditHdl *audithdl.Handler, idpHdl *idphdl.Handler, tenancyBuilder *pkgmiddleware.TenancyBuilder,
+	discoveryHdl *discovery.Handler, auditHdl *audithdl.Handler, idpHdl *idphdl.Handler) webRoutes {
+	return func(r *capability.Routes) {
+		r.MountHandlers(
+			userHdl, policyHdl, tenantHdl, permissionHdl,
+			roleHdl, deptHdl, groupHdl, identitySourceHdl,
+			invitationHdl, discoveryHdl, auditHdl, idpHdl,
+		)
+	}
+}
+
+func InitGinWebServer(sp session.Provider, listener net.Listener, mdls []gin.HandlerFunc,
+	register webRoutes, tenancyBuilder *pkgmiddleware.TenancyBuilder,
 	permSvc permission.IPermissionService, auditProd auditevt.IAuditProducer) *WebServer {
 	session.SetDefaultProvider(sp)
 
@@ -58,7 +71,6 @@ func InitGinWebServer(sp session.Provider, listener net.Listener, mdls []gin.Han
 		ctx.Next()
 	})
 	server.Use(mdls...)
-	server.Use(idphdl.ProtocolPathMiddleware())
 
 	routes.Mount(
 		capability.MountOptions{
@@ -74,13 +86,7 @@ func InitGinWebServer(sp session.Provider, listener net.Listener, mdls []gin.Han
 			// Gin 原先通过全局中间件为未匹配的请求执行身份链，分组后显式保留这个行为。
 			IncludeUnmatchedIdentity: true,
 		},
-		func(r *capability.Routes) {
-			r.MountHandlers(
-				userHdl, policyHdl, tenantHdl, permissionHdl,
-				roleHdl, deptHdl, groupHdl, identitySourceHdl,
-				invitationHdl, discoveryHdl, auditHdl, idpHdl,
-			)
-		},
+		register,
 	)
 
 	return &WebServer{Component: server, Routes: routes}

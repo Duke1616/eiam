@@ -1,6 +1,7 @@
 package ioc
 
 import (
+	"github.com/Duke1616/eiam/internal/authz"
 	auditevt "github.com/Duke1616/eiam/internal/event/audit"
 	"github.com/Duke1616/eiam/internal/grpc"
 	"github.com/Duke1616/eiam/internal/pkg/middleware"
@@ -18,7 +19,6 @@ import (
 	samlsvc "github.com/Duke1616/eiam/internal/service/idp/saml"
 	invitationsvc "github.com/Duke1616/eiam/internal/service/invitation"
 	"github.com/Duke1616/eiam/internal/service/permission"
-	"github.com/Duke1616/eiam/internal/service/permission/checker"
 	policysvc "github.com/Duke1616/eiam/internal/service/policy"
 	"github.com/Duke1616/eiam/internal/service/resource"
 	"github.com/Duke1616/eiam/internal/service/resource/ingestion"
@@ -73,6 +73,8 @@ var (
 		InitDB,
 		InitRedis,
 		InitSession,
+		InitRoleWatcher,
+		InitRoleNotifier,
 		InitCasbin,
 		InitListener,
 		InitOPA,
@@ -142,9 +144,10 @@ var (
 		dao.NewPermissionDAO,
 		dao.NewPolicyDAO,
 		repository.NewPermissionRepository,
+		repository.NewRoleBindingRepository,
 		repository.NewPolicyRepository,
 		permission.NewPermissionService,
-		checker.NewBoundaryChecker,
+		authz.NewBoundaryChecker,
 		policysvc.NewPolicyService,
 		InitPermissionHandler,
 		policy.NewHandler,
@@ -208,6 +211,7 @@ var (
 		InitTasks,
 		InitGinMiddlewares,
 		pkgmiddleware.NewTenancyBuilder,
+		initWebRoutes,
 		InitGinWebServer,
 	)
 

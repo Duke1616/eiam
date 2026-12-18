@@ -343,10 +343,10 @@ func (d *policyDAO) ListAssignments(
 		return nil, 0, err
 	}
 
-	err := query.
-		Offset(int(offset)).
-		Limit(int(limit)).
-		Find(&assignments).Error
+	if limit == 0 || offset >= total {
+		return nil, total, nil
+	}
+	err := query.Order("id DESC").Offset(int(offset)).Limit(int(limit)).Find(&assignments).Error
 
 	return assignments, total, err
 }

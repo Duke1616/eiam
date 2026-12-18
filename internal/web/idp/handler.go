@@ -49,25 +49,20 @@ func NewHandler(appSvc idpsvc.IService, svc oidcsvc.IOidcService, casSvc cassvc.
 	}
 }
 
-// ProtocolPathMiddleware 保留网关转发时标准协议路径的前缀处理。
-func ProtocolPathMiddleware() gin.HandlerFunc {
-	return func(c *gin.Context) {
-		p := c.Request.URL.Path
-		if strings.HasPrefix(p, "/api/.well-known") ||
-			strings.HasPrefix(p, "/api/oauth") ||
-			strings.HasPrefix(p, "/api/cas") ||
-			strings.HasPrefix(p, "/api/saml") {
-			c.Request.URL.Path = strings.TrimPrefix(p, "/api")
-		}
-		c.Next()
-	}
-}
-
-// PublicRoutes 注册公开的标准身份协议端点和前端授权确认入口。
+// PublicRoutes 注册公开的标准身份协议端点。
+// 协议路径必须保持 RFC 原样 (/.well-known、/oauth、/cas、/saml)，由网关按前缀整段转发：
+// Gin 在执行任何中间件之前就已完成路由匹配，服务端再用中间件剥掉 /api 前缀只会得到 404。
 func (h *Handler) PublicRoutes(server gin.IRouter) {
 	h.registerProtocolRoutes(server.Group(""))
-	server.GET("/api/idp/consent", h.GetConsent)
-	server.POST("/api/idp/consent", h.ConfirmConsent)
+}
+
+// IdentityRoutes 注册仅主站登录用户可见的前端授权交互入口。
+// consent 必须走登录态而非公开路由：consentID 拼在 302 回跳地址里，会落进浏览器历史与接入层日志，
+// 匿名可读就等于把「谁在授权、授权后回跳到哪」交给任意拿到链接的人。
+func (h *Handler) IdentityRoutes(server *capability.RouteGroup) {
+	g := server.Group("/api/idp")
+	g.GET("/consent", h.GetConsent)
+	g.POST("/consent", h.ConfirmConsent)
 }
 
 // PrivateRoutes 注册租户管理员的应用管理接口 (需要登录态与鉴权保护)。
@@ -130,8 +125,6 @@ func (h *Handler) registerProtocolRoutes(rg *gin.RouterGroup) {
 	rg.POST("/saml/sso", h.SamlSSO)
 	rg.GET("/saml/login/:id", h.SamlIdPInitiatedLogin)
 }
-
-
 
 // --- OIDC 标准协议端点实现 ---
 
@@ -199,9 +192,9 @@ func (h *Handler) GetConsent(c *gin.Context) {
 		return
 	}
 
-	info, err := h.svc.GetConsentInfo(c.Request.Context(), consentID)
+	info, err := h.svc.GetConsentInfo(c.Request.Context(), consentID, h.getUserSession(c).UserID)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		writeConsentError(c, err)
 		return
 	}
 
@@ -223,13 +216,22 @@ func (h *Handler) ConfirmConsent(c *gin.Context) {
 		return
 	}
 
-	targetURL, err := h.svc.ConfirmConsent(c.Request.Context(), consentID, approved)
+	targetURL, err := h.svc.ConfirmConsent(c.Request.Context(), consentID, h.getUserSession(c).UserID, approved)
 	if err != nil {
-		c.String(http.StatusBadRequest, fmt.Sprintf("提交授权决策失败: %v", err))
+		writeConsentError(c, err)
 		return
 	}
 
 	c.Redirect(http.StatusFound, targetURL)
+}
+
+func writeConsentError(c *gin.Context, err error) {
+	if errors.Is(err, errs.ErrInvalidAuthRequest) {
+		c.JSON(http.StatusBadRequest, gin.H{"error": errs.ErrInvalidAuthRequest.Error()})
+		return
+	}
+	_ = c.Error(err)
+	c.JSON(http.StatusInternalServerError, gin.H{"error": "授权确认服务暂时不可用"})
 }
 
 // Token 授权码换 Token 端点 (支持 authorization_code 与 refresh_token 策略模式)

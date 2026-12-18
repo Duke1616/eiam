@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"log"
 
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/repository/cache"
@@ -70,7 +71,9 @@ func (r *RoleRepository) Update(ctx context.Context, role domain.Role) (int64, e
 	// 角色元数据或描述变更，精准驱逐当前租户下的角色缓存
 	if r.cache != nil && role.Code != "" {
 		tid := ctxutil.GetTenantID(ctx).Int64()
-		_ = r.cache.DeleteRoleByCode(ctx, tid, role.Code)
+		if cacheErr := r.cache.DeleteRoleByCode(ctx, tid, role.Code); cacheErr != nil {
+			log.Printf("租户 %d 的权限缓存失效失败: %v", tid, cacheErr)
+		}
 	}
 	return rows, nil
 }
@@ -103,10 +106,22 @@ func (r *RoleRepository) Search(ctx context.Context, keyword string, offset, lim
 	}), nil
 }
 
+func (r *RoleRepository) roleSnapshot(ctx context.Context, tid int64) cache.IRoleCache {
+	if r.cache == nil {
+		return nil
+	}
+	snapshot, err := r.cache.Snapshot(ctx, tid)
+	if err != nil {
+		return nil
+	}
+	return snapshot
+}
+
 func (r *RoleRepository) GetByCode(ctx context.Context, code string) (domain.Role, error) {
 	tid := ctxutil.GetTenantID(ctx).Int64()
-	if r.cache != nil {
-		if role, hit, err := r.cache.GetRoleByCode(ctx, tid, code); err == nil && hit {
+	snapshot := r.roleSnapshot(ctx, tid)
+	if snapshot != nil {
+		if role, hit, err := snapshot.GetRoleByCode(ctx, tid, code); err == nil && hit {
 			return role, nil
 		}
 	}
@@ -118,8 +133,8 @@ func (r *RoleRepository) GetByCode(ctx context.Context, code string) (domain.Rol
 	domainRole := r.toDomain(role)
 
 	// 回填缓存（静默处理异常，不阻断主读取流程）
-	if r.cache != nil {
-		_ = r.cache.SetRoleByCode(ctx, tid, code, domainRole)
+	if snapshot != nil {
+		_ = snapshot.SetRoleByCode(ctx, tid, code, domainRole)
 	}
 
 	return domainRole, nil
@@ -133,13 +148,14 @@ func (r *RoleRepository) ListByIncludeCodes(ctx context.Context, codes []string)
 	}
 
 	tid := ctxutil.GetTenantID(ctx).Int64()
+	snapshot := r.roleSnapshot(ctx, tid)
 
 	// 2. 批量查缓存 (若缓存未命中或异常则自动降级为 targetCodes)
-	cachedRoles, missingCodes := r.fetchRolesFromCache(ctx, tid, targetCodes)
+	cachedRoles, missingCodes := fetchRolesFromCache(ctx, snapshot, tid, targetCodes)
 
 	// 3. 增量查库并批量回填缓存
 	if len(missingCodes) > 0 {
-		loadedRoles, err := r.loadAndCacheMissingRoles(ctx, tid, missingCodes)
+		loadedRoles, err := r.loadAndCacheMissingRoles(ctx, snapshot, tid, missingCodes)
 		if err != nil {
 			return nil, err
 		}
@@ -156,11 +172,11 @@ func (r *RoleRepository) ListByIncludeCodes(ctx context.Context, codes []string)
 }
 
 // fetchRolesFromCache 从缓存批量检索角色，遇到异常自动安全降级
-func (r *RoleRepository) fetchRolesFromCache(ctx context.Context, tid int64, codes []string) (map[string]domain.Role, []string) {
-	if r.cache == nil {
+func fetchRolesFromCache(ctx context.Context, snapshot cache.IRoleCache, tid int64, codes []string) (map[string]domain.Role, []string) {
+	if snapshot == nil {
 		return make(map[string]domain.Role, len(codes)), codes
 	}
-	hits, misses, err := r.cache.GetRolesByCodes(ctx, tid, codes)
+	hits, misses, err := snapshot.GetRolesByCodes(ctx, tid, codes)
 	if err != nil {
 		return make(map[string]domain.Role, len(codes)), codes
 	}
@@ -168,7 +184,7 @@ func (r *RoleRepository) fetchRolesFromCache(ctx context.Context, tid int64, cod
 }
 
 // loadAndCacheMissingRoles 查库补齐缺失角色，利用 lo.UniqBy 保证多租户优先级并批量回填
-func (r *RoleRepository) loadAndCacheMissingRoles(ctx context.Context, tid int64, codes []string) ([]domain.Role, error) {
+func (r *RoleRepository) loadAndCacheMissingRoles(ctx context.Context, snapshot cache.IRoleCache, tid int64, codes []string) ([]domain.Role, error) {
 	dbRoles, err := r.dao.ListByIncludeCodes(ctx, codes)
 	if err != nil {
 		return nil, err
@@ -181,8 +197,8 @@ func (r *RoleRepository) loadAndCacheMissingRoles(ctx context.Context, tid int64
 	})
 
 	// 将新加载的角色通过 Pipeline 批量写入缓存
-	if r.cache != nil && len(roles) > 0 {
-		_ = r.cache.SetRoles(ctx, tid, roles)
+	if snapshot != nil && len(roles) > 0 {
+		_ = snapshot.SetRoles(ctx, tid, roles)
 	}
 	return roles, nil
 }
@@ -208,7 +224,9 @@ func (r *RoleRepository) UpdateInlinePolicies(ctx context.Context, code string, 
 	// 内联权限策略更新是鉴权决策变更的核心，立即驱逐缓存以保证强一致生效
 	if r.cache != nil && code != "" {
 		tid := ctxutil.GetTenantID(ctx).Int64()
-		_ = r.cache.DeleteRoleByCode(ctx, tid, code)
+		if cacheErr := r.cache.DeleteRoleByCode(ctx, tid, code); cacheErr != nil {
+			log.Printf("租户 %d 的权限缓存失效失败: %v", tid, cacheErr)
+		}
 	}
 	return nil
 }
@@ -228,7 +246,9 @@ func (r *RoleRepository) Delete(ctx context.Context, id int64) error {
 
 	if r.cache != nil && roleCode != "" {
 		tid := ctxutil.GetTenantID(ctx).Int64()
-		_ = r.cache.DeleteRoleByCode(ctx, tid, roleCode)
+		if cacheErr := r.cache.DeleteRoleByCode(ctx, tid, roleCode); cacheErr != nil {
+			log.Printf("租户 %d 的权限缓存失效失败: %v", tid, cacheErr)
+		}
 	}
 	return nil
 }
@@ -250,7 +270,9 @@ func (r *RoleRepository) BatchDelete(ctx context.Context, ids []int64) (int64, e
 
 	if r.cache != nil && len(roleCodes) > 0 {
 		tid := ctxutil.GetTenantID(ctx).Int64()
-		_ = r.cache.DeleteRolesByCodes(ctx, tid, roleCodes)
+		if cacheErr := r.cache.DeleteRolesByCodes(ctx, tid, roleCodes); cacheErr != nil {
+			log.Printf("租户 %d 的权限缓存失效失败: %v", tid, cacheErr)
+		}
 	}
 	return rows, nil
 }

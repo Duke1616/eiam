@@ -114,6 +114,7 @@ func (s *MultiTenancySuite) TestCheckAPI_TenancyMatrix() {
 			name: "业务租户管理员继承系统角色：应获得全量授权",
 			setup: func(ctx context.Context) context.Context {
 				// 创建租户 A (tid=2)
+				seedActiveUser(s.T(), s.db, 1, "admin_a")
 				tid, _ := s.tenantSvc.CreateTenant(ctx, "租户A", "t-a", "admin_a", 1)
 				tCtx := ctxutil.WithTenantID(ctx, tid)
 
@@ -135,7 +136,9 @@ func (s *MultiTenancySuite) TestCheckAPI_TenancyMatrix() {
 		{
 			name: "租户隔离校验：租户 B 用户无法访问租户 A 的私有资源",
 			setup: func(ctx context.Context) context.Context {
+				seedActiveUser(s.T(), s.db, 1, "user_a")
 				tidA, _ := s.tenantSvc.CreateTenant(ctx, "租户A", "t-a", "user_a", 1)
+				seedActiveUser(s.T(), s.db, 2, "user_b")
 				tidB, _ := s.tenantSvc.CreateTenant(ctx, "租户B", "t-b", "user_b", 2)
 				ctxA := ctxutil.WithTenantID(ctx, tidA)
 				ctxB := ctxutil.WithTenantID(ctx, tidB)
@@ -159,6 +162,7 @@ func (s *MultiTenancySuite) TestCheckAPI_TenancyMatrix() {
 			name: "全局策略应用：业务租户绑定系统策略后应获得授权",
 			setup: func(ctx context.Context) context.Context {
 				sysCtx := ctxutil.WithTenantID(ctx, ctxutil.SystemTenantID)
+				seedActiveUser(s.T(), s.db, 1, "user_a")
 				tidA, _ := s.tenantSvc.CreateTenant(ctx, "租户A", "t-a", "user_a", 1)
 				tCtx := ctxutil.WithTenantID(ctx, tidA)
 
@@ -171,6 +175,7 @@ func (s *MultiTenancySuite) TestCheckAPI_TenancyMatrix() {
 				// 租户 A 角色绑定系统策略 "sys_shared_read" (该策略已在 prepareSystemRoles 创建)
 				_, _ = s.roleSvc.Create(tCtx, domain.Role{Code: "r_a"})
 				_ = s.permSvc.AssignPolicyToRole(tCtx, "r_a", "sys_shared_read")
+				seedActiveUser(s.T(), s.db, 0, "u_a")
 				_, _ = s.permSvc.AssignRoleToUser(tCtx, "u_a", "r_a")
 
 				return tCtx
@@ -189,7 +194,8 @@ func (s *MultiTenancySuite) TestCheckAPI_TenancyMatrix() {
 			execCtx := tc.setup(context.Background())
 
 			// 2. Execute
-			ok, err := s.permSvc.CheckAPI(execCtx, tc.request.username, tc.request.service, tc.request.method, tc.request.path)
+			decision, err := s.permSvc.CheckAPIDecision(execCtx, tc.request.username, tc.request.service, tc.request.method, tc.request.path)
+			ok := decision.Allowed
 
 			// 3. Verify
 			s.NoError(err)

@@ -96,6 +96,9 @@ func (s *PolicyTestSuite) TestManagedPolicyAuthorization() {
 
 	ctx := context.Background()
 	s.ensureAdminRole(ctx)
+	seedActiveUser(s.T(), s.db, 1001, "admin_tester")
+	seedActiveUser(s.T(), s.db, 0, "user_2001")
+	seedActiveUser(s.T(), s.db, 0, "user_2002")
 	tid, err := s.tenantSvc.CreateTenant(ctx, "策略测试租户", "policy-test", "admin_tester", 1001)
 	s.Require().NoError(err)
 	ctx = ctxutil.WithTenantID(ctx, tid)

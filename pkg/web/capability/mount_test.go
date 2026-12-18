@@ -118,7 +118,7 @@ func TestProtectedGroup_PanicsOnMissingCodeOrName(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			engine := gin.New()
 			require.Panics(t, func() {
-				Mount(engine, MountOptions{}, func(r *Routes) {
+				Mount(engine, MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *Routes) {
 					r.Protected(reg, "/api/user").POST("/create", tc.code, tc.desc, handler)
 				})
 			})
@@ -145,7 +145,7 @@ func TestMountHandlers(t *testing.T) {
 	engine := gin.New()
 	privHdl := mockPrivHandler{IRegistry: NewRegistry("iam", "demo", "示例")}
 
-	routes := Mount(engine, MountOptions{}, func(r *Routes) {
+	routes := Mount(engine, MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *Routes) {
 		r.MountHandlers(mockPubHandler{}, privHdl)
 	})
 
@@ -154,8 +154,18 @@ func TestMountHandlers(t *testing.T) {
 	require.Equal(t, "iam:demo:get", info.Code)
 
 	require.Panics(t, func() {
-		Mount(gin.New(), MountOptions{}, func(r *Routes) {
+		Mount(gin.New(), MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *Routes) {
 			r.MountHandlers(struct{}{})
 		})
 	})
+}
+
+func TestMountRejectsMissingMiddleware(t *testing.T) {
+	for _, register := range []func(*Routes){
+		func(r *Routes) { r.Group("/api").Authenticated() },
+		func(r *Routes) { r.Protected(NewRegistry("iam", "user", "用户")) },
+		func(r *Routes) { r.AuthorizedWith((*gin.Context).Next) },
+	} {
+		require.Panics(t, func() { Mount(gin.New(), MountOptions{}, register) })
+	}
 }

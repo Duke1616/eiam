@@ -15,14 +15,10 @@ import (
 )
 
 // CheckPermissionWithRoutes 内部鉴权中间件（基于封存后的能力路由注册表）
-func CheckPermissionWithRoutes(svc permission.IPermissionService, routes *capability.RouteRegistry) gin.HandlerFunc {
+func CheckPermissionWithRoutes(svc permission.IAPIAuthorizer, routes *capability.RouteRegistry) gin.HandlerFunc {
 	if routes == nil {
 		panic("鉴权中间件需要能力路由注册表")
 	}
-	return checkPermission(svc, routes.LookupRequest, true)
-}
-
-func checkPermission(svc permission.IPermissionService, lookup func(*gin.Context) (capability.ResourceInfo, bool), requireBinding bool) gin.HandlerFunc {
 	return func(ctx *gin.Context) {
 		// 1. 获取登录态
 		sess, err := session.Get(&gctx.Context{Context: ctx})
@@ -38,21 +34,15 @@ func checkPermission(svc permission.IPermissionService, lookup func(*gin.Context
 		}
 
 		// 2. 识别当前请求对应的逻辑元数据
-		info, ok := lookup(ctx)
+		info, ok := routes.LookupRequest(ctx)
 		if !ok {
-			if requireBinding && ctx.FullPath() != "" {
-				ctx.AbortWithStatus(http.StatusForbidden)
-				return
-			}
-			// 未通过 h.Capability 注册的私有路由，默认视为“仅需登录”即可访问 (如 /menus)
-			// 如果需要更严格的权限控制，可以在此处改为 Abort
-			ctx.Next()
+			ctx.AbortWithStatus(http.StatusForbidden)
 			return
 		}
 
 		// 3. 调用权限服务执行判定
 		// 执行逻辑：物理资产发现 -> 逻辑权限匹配 -> OPA 策略演算
-		ok, err = svc.CheckAPI(ctx.Request.Context(), username, info.Service, ctx.Request.Method, ctx.FullPath())
+		decision, err := svc.CheckAPIDecision(ctx.Request.Context(), username, info.Service, ctx.Request.Method, ctx.FullPath())
 		if err != nil {
 			// 如果是明确的越权拦截错误，返回 403
 			if errors.Is(err, errs.ErrForbidden) {
@@ -69,7 +59,7 @@ func checkPermission(svc permission.IPermissionService, lookup func(*gin.Context
 			return
 		}
 
-		if !ok {
+		if !decision.Allowed {
 			ctx.AbortWithStatusJSON(http.StatusForbidden, ginx.Result{
 				Code: 403001,
 				Msg:  "无权执行该操作，请联系管理员授权",

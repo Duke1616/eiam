@@ -83,18 +83,18 @@ func (c *MockIOidcServiceAuthorizeCall) DoAndReturn(f func(context.Context, oidc
 }
 
 // ConfirmConsent mocks base method.
-func (m *MockIOidcService) ConfirmConsent(ctx context.Context, consentID string, approved bool) (string, error) {
+func (m *MockIOidcService) ConfirmConsent(ctx context.Context, consentID string, userID int64, approved bool) (string, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "ConfirmConsent", ctx, consentID, approved)
+	ret := m.ctrl.Call(m, "ConfirmConsent", ctx, consentID, userID, approved)
 	ret0, _ := ret[0].(string)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // ConfirmConsent indicates an expected call of ConfirmConsent.
-func (mr *MockIOidcServiceMockRecorder) ConfirmConsent(ctx, consentID, approved any) *MockIOidcServiceConfirmConsentCall {
+func (mr *MockIOidcServiceMockRecorder) ConfirmConsent(ctx, consentID, userID, approved any) *MockIOidcServiceConfirmConsentCall {
 	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConfirmConsent", reflect.TypeOf((*MockIOidcService)(nil).ConfirmConsent), ctx, consentID, approved)
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "ConfirmConsent", reflect.TypeOf((*MockIOidcService)(nil).ConfirmConsent), ctx, consentID, userID, approved)
 	return &MockIOidcServiceConfirmConsentCall{Call: call}
 }
 
@@ -110,13 +110,13 @@ func (c *MockIOidcServiceConfirmConsentCall) Return(arg0 string, arg1 error) *Mo
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockIOidcServiceConfirmConsentCall) Do(f func(context.Context, string, bool) (string, error)) *MockIOidcServiceConfirmConsentCall {
+func (c *MockIOidcServiceConfirmConsentCall) Do(f func(context.Context, string, int64, bool) (string, error)) *MockIOidcServiceConfirmConsentCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockIOidcServiceConfirmConsentCall) DoAndReturn(f func(context.Context, string, bool) (string, error)) *MockIOidcServiceConfirmConsentCall {
+func (c *MockIOidcServiceConfirmConsentCall) DoAndReturn(f func(context.Context, string, int64, bool) (string, error)) *MockIOidcServiceConfirmConsentCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }
@@ -161,18 +161,18 @@ func (c *MockIOidcServiceExchangeTokenCall) DoAndReturn(f func(context.Context, 
 }
 
 // GetConsentInfo mocks base method.
-func (m *MockIOidcService) GetConsentInfo(ctx context.Context, consentID string) (*domain.ConsentInfo, error) {
+func (m *MockIOidcService) GetConsentInfo(ctx context.Context, consentID string, userID int64) (*domain.ConsentInfo, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetConsentInfo", ctx, consentID)
+	ret := m.ctrl.Call(m, "GetConsentInfo", ctx, consentID, userID)
 	ret0, _ := ret[0].(*domain.ConsentInfo)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetConsentInfo indicates an expected call of GetConsentInfo.
-func (mr *MockIOidcServiceMockRecorder) GetConsentInfo(ctx, consentID any) *MockIOidcServiceGetConsentInfoCall {
+func (mr *MockIOidcServiceMockRecorder) GetConsentInfo(ctx, consentID, userID any) *MockIOidcServiceGetConsentInfoCall {
 	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetConsentInfo", reflect.TypeOf((*MockIOidcService)(nil).GetConsentInfo), ctx, consentID)
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetConsentInfo", reflect.TypeOf((*MockIOidcService)(nil).GetConsentInfo), ctx, consentID, userID)
 	return &MockIOidcServiceGetConsentInfoCall{Call: call}
 }
 
@@ -188,13 +188,13 @@ func (c *MockIOidcServiceGetConsentInfoCall) Return(arg0 *domain.ConsentInfo, ar
 }
 
 // Do rewrite *gomock.Call.Do
-func (c *MockIOidcServiceGetConsentInfoCall) Do(f func(context.Context, string) (*domain.ConsentInfo, error)) *MockIOidcServiceGetConsentInfoCall {
+func (c *MockIOidcServiceGetConsentInfoCall) Do(f func(context.Context, string, int64) (*domain.ConsentInfo, error)) *MockIOidcServiceGetConsentInfoCall {
 	c.Call = c.Call.Do(f)
 	return c
 }
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockIOidcServiceGetConsentInfoCall) DoAndReturn(f func(context.Context, string) (*domain.ConsentInfo, error)) *MockIOidcServiceGetConsentInfoCall {
+func (c *MockIOidcServiceGetConsentInfoCall) DoAndReturn(f func(context.Context, string, int64) (*domain.ConsentInfo, error)) *MockIOidcServiceGetConsentInfoCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

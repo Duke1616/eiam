@@ -2,7 +2,10 @@ package repository
 
 import (
 	"context"
+	"fmt"
 	"slices"
+	"strconv"
+	"time"
 
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/repository/cache"
@@ -13,6 +16,7 @@ import (
 )
 
 // IPermissionRepository 权限仓库：管理全局能力项及其绑定的物理资产
+//
 //go:generate mockgen -package=repomocks -destination=./mocks/permission.mock.go github.com/Duke1616/eiam/internal/repository IPermissionRepository
 type IPermissionRepository interface {
 	// CreatePermission 录入一个新的全局逻辑能力 (如 iam:user:view)
@@ -42,7 +46,7 @@ type IPermissionRepository interface {
 	// SyncResourceBindings 同步资源绑定关系 (Full-Sync 模式)
 	SyncResourceBindings(ctx context.Context, allURNs []string, mappings map[string][]string) error
 	// ListCasbinRules 直接查询 casbin_rule 表 (用于业务化列表展现)
-	ListCasbinRules(ctx context.Context, tid, offset, limit int64, v0Prefix, v1Prefix, keyword string) ([]dao.CasbinRule, int64, error)
+	ListRoleBindings(ctx context.Context, tid, offset, limit int64, v0Prefix, v1Prefix, keyword string) ([]domain.RoleBinding, int64, error)
 	// FindByActions 根据一组 Action 标识查询权限项，支持通配符 *
 	FindByActions(ctx context.Context, actions []string) ([]domain.Permission, error)
 	// FindParentsByNeeds 反向查找：哪些权限码依赖了传入的这些 codes
@@ -307,8 +311,14 @@ func (r *PermissionRepository) SyncResourceBindings(ctx context.Context, allURNs
 	return nil
 }
 
-func (r *PermissionRepository) ListCasbinRules(ctx context.Context, tid, offset, limit int64, v0Prefix, v1Prefix, keyword string) ([]dao.CasbinRule, int64, error) {
-	return r.dao.ListCasbinRules(ctx, tid, offset, limit, v0Prefix, v1Prefix, keyword)
+func (r *PermissionRepository) ListRoleBindings(ctx context.Context, tid, offset, limit int64, v0Prefix, v1Prefix, keyword string) ([]domain.RoleBinding, int64, error) {
+	rows, total, err := r.dao.ListCasbinRules(ctx, tid, offset, limit, v0Prefix, v1Prefix, keyword)
+	if err != nil {
+		return nil, 0, fmt.Errorf("查询授权关系失败: %w", err)
+	}
+	return lo.Map(rows, func(a dao.CasbinRule, _ int) domain.RoleBinding {
+		return domain.RoleBinding{ID: a.ID, SubjectURN: a.V0, TargetURN: a.V1}
+	}), total, nil
 }
 
 func (r *PermissionRepository) FindByActions(ctx context.Context, actions []string) ([]domain.Permission, error) {
@@ -435,4 +445,53 @@ func (r *PermissionRepository) ClearAllPermissionCaches(ctx context.Context) err
 
 func (r *PermissionRepository) Transaction(ctx context.Context, fn func(ctx context.Context) error) error {
 	return r.dao.Transaction(ctx, fn)
+}
+
+type RoleChangeNotifier func()
+type IRoleBindingRepository interface {
+	Remove(ctx context.Context, subjects, targets []string) error
+	PurgeUser(ctx context.Context, username string) error
+	WithRoleGraph(ctx context.Context, fn func(context.Context, map[string][]string) error) error
+	Insert(ctx context.Context, bindings []domain.RoleBinding) error
+}
+type roleBindingRepository struct {
+	dao    dao.IPermissionDAO
+	notify RoleChangeNotifier
+}
+
+func NewRoleBindingRepository(d dao.IPermissionDAO, notify RoleChangeNotifier) IRoleBindingRepository {
+	return &roleBindingRepository{dao: d, notify: notify}
+}
+func (r *roleBindingRepository) Insert(ctx context.Context, bindings []domain.RoleBinding) error {
+	now := strconv.FormatInt(time.Now().UnixMilli(), 10)
+	rows := lo.Map(bindings, func(b domain.RoleBinding, _ int) dao.CasbinRule {
+		return dao.CasbinRule{Ptype: "g", V0: b.SubjectURN, V1: b.TargetURN, V2: strconv.FormatInt(b.TenantID, 10), V3: now}
+	})
+	if err := r.dao.InsertRoleBindings(ctx, rows, r.notify); err != nil {
+		return fmt.Errorf("写入用户角色关系: %w", err)
+	}
+	return nil
+}
+
+func (r *roleBindingRepository) WithRoleGraph(ctx context.Context, fn func(context.Context, map[string][]string) error) error {
+	tid := ctxutil.GetTenantID(ctx).Int64()
+	return r.dao.WithRoleGraph(ctx, tid, func(txCtx context.Context, roles []dao.Role, rules []dao.CasbinRule) error {
+		parents := make(map[string][]string, len(roles))
+		for _, role := range roles {
+			parents[domain.RoleSubject(role.Code)] = nil
+		}
+		for _, rule := range rules {
+			if _, ok := parents[rule.V0]; ok {
+				parents[rule.V0] = append(parents[rule.V0], rule.V1)
+			}
+		}
+		return fn(txCtx, parents)
+	})
+}
+
+func (r *roleBindingRepository) Remove(ctx context.Context, subjects, targets []string) error {
+	return r.dao.DeleteRoleBindings(ctx, ctxutil.GetTenantID(ctx).Int64(), subjects, targets, r.notify)
+}
+func (r *roleBindingRepository) PurgeUser(ctx context.Context, username string) error {
+	return r.dao.PurgeUserBindings(ctx, domain.UserSubject(username), r.notify)
 }

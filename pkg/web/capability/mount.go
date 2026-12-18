@@ -20,6 +20,12 @@ type MountOptions struct {
 	IncludeUnmatchedIdentity bool
 }
 
+// Collect 使用独立引擎采集声明，避免离线装配的路由被挂到服务端。
+func Collect(register func(*Routes)) *RouteRegistry {
+	deny := []gin.HandlerFunc{func(c *gin.Context) { c.AbortWithStatus(http.StatusForbidden) }}
+	return Mount(gin.New(), MountOptions{Identity: deny, Authorize: deny}, register)
+}
+
 // Mount 创建能力路由注册表、按统一分层装配路由并自动封存。
 func Mount(engine *gin.Engine, opts MountOptions, register func(*Routes)) *RouteRegistry {
 	return NewRouteRegistry(engine).Mount(opts, register)
@@ -56,12 +62,13 @@ func (r *RouteRegistry) Mount(opts MountOptions, register func(*Routes)) *RouteR
 	authorized.requireBinding = true
 
 	routes := &Routes{
-		registry:      r,
-		public:        r.engine.Group(""),
-		authenticated: authenticated,
-		authorized:    authorized,
-		identity:      opts.Identity,
-		authorize:     opts.Authorize,
+		registry:          r,
+		public:            r.engine.Group(""),
+		authenticated:     authenticated,
+		hasAuthentication: len(authMiddlewares) > 0,
+		authorized:        authorized,
+		identity:          opts.Identity,
+		authorize:         opts.Authorize,
 	}
 	register(routes)
 	r.Seal()
@@ -78,12 +85,13 @@ func assertHandlersNotNil(label string, handlers []gin.HandlerFunc) {
 
 // Routes 为业务模块提供统一的 Public / Authenticated / Authorized 三层路由入口。
 type Routes struct {
-	registry      *RouteRegistry
-	public        *gin.RouterGroup
-	authenticated *RouteGroup
-	authorized    *RouteGroup
-	identity      []gin.HandlerFunc
-	authorize     []gin.HandlerFunc
+	hasAuthentication bool
+	registry          *RouteRegistry
+	public            *gin.RouterGroup
+	authenticated     *RouteGroup
+	authorized        *RouteGroup
+	identity          []gin.HandlerFunc
+	authorize         []gin.HandlerFunc
 }
 
 // Public 返回无需身份凭据的公开路由组。
@@ -93,19 +101,26 @@ func (r *Routes) Public() *gin.RouterGroup {
 
 // Authenticated 返回仅校验身份上下文、不强制能力绑定的路由组。
 func (r *Routes) Authenticated() *RouteGroup {
+	if !r.hasAuthentication {
+		panic("登录路由缺少身份中间件")
+	}
 	return r.authenticated
 }
 
 // Authorized 返回强制要求显式能力绑定的受控路由组。
 func (r *Routes) Authorized() *RouteGroup {
+	if len(r.authorize) == 0 {
+		panic("受控路由缺少授权中间件")
+	}
 	return r.authorized
 }
 
 // AuthorizedWith 在 Identity 链之后、Authorize 之前插入调用方前置中间件。
 // 适用于本地会话补齐凭据等自定义接入场景，仍强制要求显式能力绑定。
 func (r *Routes) AuthorizedWith(beforeAuthorization ...gin.HandlerFunc) *RouteGroup {
+	base := r.Authorized()
 	if len(beforeAuthorization) == 0 {
-		return r.Authorized()
+		return base
 	}
 	assertHandlersNotNil("授权前置中间件", beforeAuthorization)
 	chain := make([]gin.HandlerFunc, 0, len(r.identity)+len(beforeAuthorization)+len(r.authorize))
@@ -125,11 +140,6 @@ type PublicRouteHandler interface {
 // IdentityRouteHandler 声明仅登录路由的处理器契约。
 type IdentityRouteHandler interface {
 	IdentityRoutes(server *RouteGroup)
-}
-
-// PrivateRouteHandler 声明受控路由的处理器契约（使用原语 RouteGroup）。
-type PrivateRouteHandler interface {
-	PrivateRoutes(server *RouteGroup)
 }
 
 // ProtectedRouteHandler 声明受控路由的处理器契约（直接绑定 IRegistry）。
@@ -153,16 +163,12 @@ func (r *Routes) MountHandlers(handlers ...any) {
 			id.IdentityRoutes(r.Authenticated())
 			matched = true
 		}
-		switch priv := h.(type) {
-		case ProtectedRouteHandler:
+		if priv, ok := h.(ProtectedRouteHandler); ok {
 			reg, ok := h.(IRegistry)
 			if !ok {
 				panic(fmt.Sprintf("%T 实现了 ProtectedRouteHandler，但未嵌入或实现 capability.IRegistry", h))
 			}
 			priv.PrivateRoutes(r.Protected(reg))
-			matched = true
-		case PrivateRouteHandler:
-			priv.PrivateRoutes(r.Authorized())
 			matched = true
 		}
 		if !matched {
@@ -185,7 +191,7 @@ func (r *Routes) Protected(reg IRegistry, relativePath ...string) *ProtectedGrou
 	if len(relativePath) > 0 {
 		prefix = relativePath[0]
 	}
-	return newProtectedGroup(r.authorized.Group(prefix), reg)
+	return newProtectedGroup(r.Authorized().Group(prefix), reg)
 }
 
 // ScopedRoutes 共享同一路径前缀的三层路由视图。
@@ -201,17 +207,17 @@ func (s *ScopedRoutes) Public(middleware ...gin.HandlerFunc) *gin.RouterGroup {
 
 // Authenticated 返回当前前缀下的仅登录路由组。
 func (s *ScopedRoutes) Authenticated(middleware ...gin.HandlerFunc) *RouteGroup {
-	return s.routes.authenticated.Group(s.prefix, middleware...)
+	return s.routes.Authenticated().Group(s.prefix, middleware...)
 }
 
 // Authorized 返回当前前缀下的受控路由组。
 func (s *ScopedRoutes) Authorized(middleware ...gin.HandlerFunc) *RouteGroup {
-	return s.routes.authorized.Group(s.prefix, middleware...)
+	return s.routes.Authorized().Group(s.prefix, middleware...)
 }
 
 // Protected 返回当前前缀下绑定了能力注册表的受控路由组。
 func (s *ScopedRoutes) Protected(reg IRegistry, middleware ...gin.HandlerFunc) *ProtectedGroup {
-	return newProtectedGroup(s.routes.authorized.Group(s.prefix, middleware...), reg)
+	return newProtectedGroup(s.routes.Authorized().Group(s.prefix, middleware...), reg)
 }
 
 // ProtectedGroup 将 IRegistry 与受控路由组绑定，消除手动拼接 .Define(...).Route() 的样板代码。

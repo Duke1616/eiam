@@ -126,6 +126,20 @@ func (mr *MockIPermissionDAOMockRecorder) DeletePermissionsByServiceAndCodes(ctx
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeletePermissionsByServiceAndCodes", reflect.TypeOf((*MockIPermissionDAO)(nil).DeletePermissionsByServiceAndCodes), ctx, service, source, codes)
 }
 
+// DeleteRoleBindings mocks base method.
+func (m *MockIPermissionDAO) DeleteRoleBindings(ctx context.Context, tid int64, subjects, roles []string, notify func()) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "DeleteRoleBindings", ctx, tid, subjects, roles, notify)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// DeleteRoleBindings indicates an expected call of DeleteRoleBindings.
+func (mr *MockIPermissionDAOMockRecorder) DeleteRoleBindings(ctx, tid, subjects, roles, notify any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "DeleteRoleBindings", reflect.TypeOf((*MockIPermissionDAO)(nil).DeleteRoleBindings), ctx, tid, subjects, roles, notify)
+}
+
 // FindByActions mocks base method.
 func (m *MockIPermissionDAO) FindByActions(ctx context.Context, actions []string) ([]dao.Permission, error) {
 	m.ctrl.T.Helper()
@@ -199,6 +213,20 @@ func (m *MockIPermissionDAO) Insert(ctx context.Context, p dao.Permission) (int6
 func (mr *MockIPermissionDAOMockRecorder) Insert(ctx, p any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Insert", reflect.TypeOf((*MockIPermissionDAO)(nil).Insert), ctx, p)
+}
+
+// InsertRoleBindings mocks base method.
+func (m *MockIPermissionDAO) InsertRoleBindings(ctx context.Context, rules []dao.CasbinRule, notify func()) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "InsertRoleBindings", ctx, rules, notify)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// InsertRoleBindings indicates an expected call of InsertRoleBindings.
+func (mr *MockIPermissionDAOMockRecorder) InsertRoleBindings(ctx, rules, notify any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "InsertRoleBindings", reflect.TypeOf((*MockIPermissionDAO)(nil).InsertRoleBindings), ctx, rules, notify)
 }
 
 // ListAll mocks base method.
@@ -291,6 +319,20 @@ func (mr *MockIPermissionDAOMockRecorder) MarkPermissionsAsOrphan(ctx, service, 
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MarkPermissionsAsOrphan", reflect.TypeOf((*MockIPermissionDAO)(nil).MarkPermissionsAsOrphan), ctx, service, source, codes)
 }
 
+// PurgeUserBindings mocks base method.
+func (m *MockIPermissionDAO) PurgeUserBindings(ctx context.Context, subject string, notify func()) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "PurgeUserBindings", ctx, subject, notify)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// PurgeUserBindings indicates an expected call of PurgeUserBindings.
+func (mr *MockIPermissionDAOMockRecorder) PurgeUserBindings(ctx, subject, notify any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "PurgeUserBindings", reflect.TypeOf((*MockIPermissionDAO)(nil).PurgeUserBindings), ctx, subject, notify)
+}
+
 // SyncResourceBindings mocks base method.
 func (m *MockIPermissionDAO) SyncResourceBindings(ctx context.Context, resURNs []string, bindings []dao.PermissionBinding) error {
 	m.ctrl.T.Helper()
@@ -317,4 +359,18 @@ func (m *MockIPermissionDAO) Transaction(ctx context.Context, fn func(context.Co
 func (mr *MockIPermissionDAOMockRecorder) Transaction(ctx, fn any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
 	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "Transaction", reflect.TypeOf((*MockIPermissionDAO)(nil).Transaction), ctx, fn)
+}
+
+// WithRoleGraph mocks base method.
+func (m *MockIPermissionDAO) WithRoleGraph(ctx context.Context, tid int64, fn func(context.Context, []dao.Role, []dao.CasbinRule) error) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "WithRoleGraph", ctx, tid, fn)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// WithRoleGraph indicates an expected call of WithRoleGraph.
+func (mr *MockIPermissionDAOMockRecorder) WithRoleGraph(ctx, tid, fn any) *gomock.Call {
+	mr.mock.ctrl.T.Helper()
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "WithRoleGraph", reflect.TypeOf((*MockIPermissionDAO)(nil).WithRoleGraph), ctx, tid, fn)
 }

@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"github.com/Duke1616/eiam/pkg/pbac"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -25,8 +26,8 @@ func TestCheckPermissionUsesEndpointMetadata(t *testing.T) {
 	t.Cleanup(func() { session.SetDefaultProvider(nil) })
 
 	svc := permissionmocks.NewMockIPermissionService(ctrl)
-	svc.EXPECT().CheckAPI(gomock.Any(), "alice", "iam", http.MethodGet, "/items/:id").Return(true, nil)
-	svc.EXPECT().CheckAPI(gomock.Any(), "alice", "task", http.MethodPost, "/items/:id").Return(false, nil)
+	svc.EXPECT().CheckAPIDecision(gomock.Any(), "alice", "iam", http.MethodGet, "/items/:id").Return(pbac.Decision{Allowed: true}, nil)
+	svc.EXPECT().CheckAPIDecision(gomock.Any(), "alice", "task", http.MethodPost, "/items/:id").Return(pbac.Decision{}, nil)
 	engine := gin.New()
 	routes := capability.NewRouteRegistry(engine)
 	authorize := CheckPermissionWithRoutes(svc, routes)

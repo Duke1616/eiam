@@ -8,6 +8,7 @@ var (
 	// ErrInvalidParams 参数无效
 	ErrInvalidParams = errors.New("参数无效")
 
+	ErrRoleNotFound = errors.New("指定角色不存在或不可用")
 	// ErrRoleCycleInheritance 角色继承存在死循环
 	ErrRoleCycleInheritance = errors.New("角色继承存在死循环")
 
@@ -32,15 +33,15 @@ var (
 	// ErrUserNotDisabled 删除前置条件不满足：仅允许删除已停用的账号
 	ErrUserNotDisabled = errors.New("仅已停用的账号允许删除，请先停用该账号")
 
-	ErrImmutableInheritance    = errors.New("系统级继承关系严禁移除")
-	ErrPasswordWeak            = errors.New("密码强度不符合策略要求")
-	ErrSessionInactive         = errors.New("会话已失效")
+	ErrImmutableInheritance       = errors.New("系统级继承关系严禁移除")
+	ErrPasswordWeak               = errors.New("密码强度不符合策略要求")
+	ErrSessionInactive            = errors.New("会话已失效")
 	ErrUserStateChanged           = errors.New("账号状态已变化，请刷新后重试")
 	ErrUserLifecycleForbidden     = errors.New("账号生命周期操作仅允许在系统空间执行")
 	ErrUserSelfOperationForbidden = errors.New("禁止停用或删除当前登录账号")
-	ErrUserLocked              = errors.New("账号由于多次输入错误已被锁定，请稍后再试")
-	ErrUserNotLinked           = errors.New("外部账号未绑定，请先登录并关联账号")
-	ErrExternalBindingRequired = errors.New("该身份源要求绑定现有账号")
+	ErrUserLocked                 = errors.New("账号由于多次输入错误已被锁定，请稍后再试")
+	ErrUserNotLinked              = errors.New("外部账号未绑定，请先登录并关联账号")
+	ErrExternalBindingRequired    = errors.New("该身份源要求绑定现有账号")
 
 	// 邀请治理相关错误
 	ErrInvitationNotFound          = errors.New("邀请不存在或已过期")

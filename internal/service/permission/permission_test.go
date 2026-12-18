@@ -8,6 +8,7 @@ import (
 	"github.com/Duke1616/eiam/internal/repository/cache"
 	repomocks "github.com/Duke1616/eiam/internal/repository/mocks"
 	resourcemocks "github.com/Duke1616/eiam/internal/service/resource/mocks"
+	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/Duke1616/eiam/pkg/pbac"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,7 +16,6 @@ import (
 )
 
 func TestBuildGroupNodes(t *testing.T) {
-	s := &permissionService{}
 
 	testCases := []struct {
 		name     string
@@ -69,7 +69,7 @@ func TestBuildGroupNodes(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			got := s.buildGroupNodes(tc.perms)
+			got := buildGroupNodes(tc.perms)
 			assert.Equal(t, tc.wantTree, got)
 		})
 	}
@@ -147,13 +147,10 @@ func TestPermissionService_GetPermissionManifest_Cache(t *testing.T) {
 
 func TestCheckAPIDecisionWithoutBinding(t *testing.T) {
 	testCases := []struct {
-		name           string
-		requireBinding bool
-		profile        pbac.FilterProfile
-		allowed        bool
+		name    string
+		profile pbac.FilterProfile
 	}{
-		{name: "受控接口缺少绑定", requireBinding: true},
-		{name: "兼容未要求绑定的调用", allowed: true},
+		{name: "受控接口缺少绑定"},
 		{name: "数据范围接口仍须绑定", profile: "test.v1"},
 	}
 	for _, tc := range testCases {
@@ -169,12 +166,42 @@ func TestCheckAPIDecisionWithoutBinding(t *testing.T) {
 			resources.EXPECT().FindAPIByPath(ctx, api.Service, api.Method, api.Path).Return(api, nil)
 			permissions.EXPECT().FindCodesByResource(ctx, api.URN()).Return(nil, nil)
 			s := &permissionService{resourceSvc: resources, permRepo: permissions}
-			decision, err := s.CheckAPIDecision(ctx, "employee", api.Service, api.Method, api.Path, tc.requireBinding)
+			decision, err := s.CheckAPIDecision(ctx, "employee", api.Service, api.Method, api.Path)
 			require.NoError(t, err)
-			assert.Equal(t, tc.allowed, decision.Allowed)
-			if !tc.allowed {
-				assert.Equal(t, pbac.ReasonAssetUnbound, decision.ReasonCode)
-			}
+			assert.False(t, decision.Allowed)
+			assert.Equal(t, pbac.ReasonAssetUnbound, decision.ReasonCode)
+		})
+	}
+}
+
+func TestListRoleAuthorizations(t *testing.T) {
+	testCases := []struct {
+		name    string
+		subject string
+		note    string
+	}{
+		{name: "直接授权", subject: domain.UserSubject("alice"), note: "直接授权"},
+		{name: "角色继承", subject: domain.RoleSubject("editor"), note: "角色 editor 继承自角色 reader"},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := ctxutil.WithTenantID(context.Background(), 42)
+			repo := repomocks.NewMockIPermissionRepository(gomock.NewController(t))
+			bindings := []domain.RoleBinding{{
+				ID:         7,
+				SubjectURN: tc.subject,
+				TargetURN:  domain.RoleSubject("reader"),
+			}}
+			repo.EXPECT().
+				ListRoleBindings(ctx, int64(42), int64(0), int64(10), "", domain.PrefixRole, "").
+				Return(bindings, int64(12), nil)
+			svc := permissionService{permRepo: repo}
+			rows, total, err := svc.ListAuthorizations(ctx, domain.AuthorizationQuery{ObjType: domain.AuthObjRole, Limit: 10})
+			require.NoError(t, err)
+			require.Equal(t, int64(12), total)
+			require.Len(t, rows, 1)
+			require.Equal(t, "reader", rows[0].TargetName)
+			require.Equal(t, tc.note, rows[0].Note)
 		})
 	}
 }

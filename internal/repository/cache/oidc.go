@@ -94,7 +94,7 @@ func (c *oidcCache) SaveConsentContext(ctx context.Context, consentID string, da
 func (c *oidcCache) GetConsentContext(ctx context.Context, consentID string) ([]byte, error) {
 	bytes, err := c.cmd.Get(ctx, consentPrefix+consentID).Bytes()
 	if errors.Is(err, redis.Nil) {
-		return nil, fmt.Errorf("invalid or expired consent session")
+		return nil, nil
 	}
 	return bytes, err
 }
@@ -102,7 +102,7 @@ func (c *oidcCache) GetConsentContext(ctx context.Context, consentID string) ([]
 func (c *oidcCache) GetAndDelConsentContext(ctx context.Context, consentID string) ([]byte, error) {
 	bytes, err := c.cmd.GetDel(ctx, consentPrefix+consentID).Bytes()
 	if errors.Is(err, redis.Nil) {
-		return nil, fmt.Errorf("invalid or expired consent session")
+		return nil, nil
 	}
 	return bytes, err
 }

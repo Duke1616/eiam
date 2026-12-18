@@ -42,8 +42,9 @@ func (h *Handler) PrivateRoutes(server *capability.ProtectedGroup) {
 // ReportBatchOperations 接收微服务 SDK 批量聚合上报的操作审计日志 (零阻塞入队)
 func (h *Handler) ReportBatchOperations(ctx *ginx.Context, req BatchOperationReq) (ginx.Result, error) {
 	reqCtx := ctx.Request.Context()
-	lo.ForEach(req.Records, func(r OperationLogRecord, _ int) {
-		_ = h.producer.RecordOperation(reqCtx, domain.OperationLog{
+	failed := 0
+	for _, r := range req.Records {
+		if err := h.producer.RecordOperation(reqCtx, domain.OperationLog{
 			TenantID:     r.TenantID,
 			Service:      r.Service,
 			OperatorID:   r.OperatorID,
@@ -59,11 +60,17 @@ func (h *Handler) ReportBatchOperations(ctx *ginx.Context, req BatchOperationReq
 			ClientIP:     r.ClientIP,
 			UserAgent:    r.UserAgent,
 			Ctime:        r.Ctime,
-		})
-	})
-	return ginx.Result{Msg: "ok"}, nil
+		}); err != nil {
+			failed++
+		}
+	}
+	result := ginx.Result{Msg: "ok", Data: gin.H{"received": len(req.Records), "accepted": len(req.Records) - failed, "failed": failed}}
+	if failed > 0 {
+		result.Code = 4011203
+		result.Msg = "部分操作审计未能入队"
+	}
+	return result, nil
 }
-
 
 // ListAuthLogs 分页查询认证审计日志
 func (h *Handler) ListAuthLogs(ctx *ginx.Context, req ListAuthLogReq) (ginx.Result, error) {

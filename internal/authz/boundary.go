@@ -1,7 +1,8 @@
-package checker
+package authz
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/errs"
@@ -26,27 +27,13 @@ func NewBoundaryChecker(permRepo repository.IPermissionRepository) IBoundaryChec
 }
 
 func (c *boundaryChecker) ValidateActionScopes(ctx context.Context, actions []string) error {
-	if ctxutil.GetTenantID(ctx).Int64() == ctxutil.SystemTenantID {
-		return nil
-	}
-
-	if len(actions) == 0 {
-		return nil
-	}
-
-	// 批量查询当前提交动作对应的元数据
-	perms, err := c.permRepo.FindByActions(ctx, actions)
+	forbidden, err := c.GetForbiddenActions(ctx, actions)
 	if err != nil {
-		return err
+		return fmt.Errorf("校验权限范围: %w", err)
 	}
-
-	// 边界判定：普通租户严禁使用任何标记为 ScopeSystem 的权限点
-	for _, p := range perms {
-		if p.Scope == domain.ScopeSystem {
-			return errs.ErrForbidden
-		}
+	if len(forbidden) > 0 {
+		return errs.ErrForbidden
 	}
-
 	return nil
 }
 
@@ -57,7 +44,7 @@ func (c *boundaryChecker) GetForbiddenActions(ctx context.Context, actions []str
 
 	perms, err := c.permRepo.FindByActions(ctx, actions)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("查询权限范围: %w", err)
 	}
 
 	var forbidden []string

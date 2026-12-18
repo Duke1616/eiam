@@ -2,6 +2,9 @@ package repository
 
 import (
 	"context"
+	"fmt"
+	"log"
+	"time"
 
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/repository/cache"
@@ -42,7 +45,7 @@ type IPolicyRepository interface {
 	// ListByTypes 按类型筛选策略详情列表
 	ListByTypes(ctx context.Context, types []domain.PolicyType) ([]domain.Policy, error)
 	// ListAssignments 分页获取策略分配关系
-	ListAssignments(ctx context.Context, offset, limit int64, subType string, keyword string, policyType uint8) ([]dao.PolicyAssignment, int64, error)
+	ListAssignments(ctx context.Context, offset, limit int64, subType string, keyword string, policyType uint8) ([]domain.SubjectPolicyAssignment, int64, error)
 	// BatchAttach 批量绑定策略到多个主体
 	BatchAttach(ctx context.Context, subjects []domain.Subject, policyCodes []string) (domain.BatchResult, error)
 	// BatchDetach 批量解绑策略
@@ -68,10 +71,24 @@ func (r *policyRepository) CreatePolicy(ctx context.Context, p domain.Policy) (i
 	return r.dao.Insert(ctx, r.toDAO(p))
 }
 
+func (r *policyRepository) policySnapshot(ctx context.Context) cache.IPolicyCache {
+	if r.cache == nil {
+		return nil
+	}
+	snapshot, err := r.cache.Snapshot(ctx)
+	if err != nil {
+		return nil
+	}
+	return snapshot
+}
+
 func (r *policyRepository) GetPolicyByCode(ctx context.Context, code string) (domain.Policy, error) {
 	tid := ctxutil.GetTenantID(ctx).Int64()
-	if p, hit, err := r.cache.GetPolicyByCode(ctx, tid, code); err == nil && hit {
-		return p, nil
+	snapshot := r.policySnapshot(ctx)
+	if snapshot != nil {
+		if p, hit, err := snapshot.GetPolicyByCode(ctx, tid, code); err == nil && hit {
+			return p, nil
+		}
 	}
 
 	p, err := r.dao.GetByCode(ctx, code)
@@ -79,7 +96,9 @@ func (r *policyRepository) GetPolicyByCode(ctx context.Context, code string) (do
 		return domain.Policy{}, err
 	}
 	res := r.toDomain(p)
-	_ = r.cache.SetPolicyByCode(ctx, tid, code, res)
+	if snapshot != nil {
+		_ = snapshot.SetPolicyByCode(ctx, tid, code, res)
+	}
 	return res, nil
 }
 
@@ -141,7 +160,9 @@ func (r *policyRepository) UpdatePolicy(ctx context.Context, p domain.Policy) er
 	err := r.dao.Update(ctx, r.toDAO(p))
 	if err == nil && r.cache != nil {
 		tid := ctxutil.GetTenantID(ctx).Int64()
-		_ = r.cache.DeletePolicyByCode(ctx, tid, p.Code)
+		if cacheErr := r.cache.DeletePolicyByCode(ctx, tid, p.Code); cacheErr != nil {
+			log.Printf("租户 %d 的权限缓存失效失败: %v", tid, cacheErr)
+		}
 	}
 	return err
 }
@@ -150,7 +171,9 @@ func (r *policyRepository) Attach(ctx context.Context, subType, subCode, policyC
 	err := r.dao.Bind(ctx, subType, subCode, policyCode)
 	if err == nil && r.cache != nil {
 		tid := ctxutil.GetTenantID(ctx).Int64()
-		_ = r.cache.DeleteAttached(ctx, tid, subType, subCode)
+		if cacheErr := r.cache.DeleteAttached(ctx, tid, subType, subCode); cacheErr != nil {
+			log.Printf("租户 %d 的权限缓存失效失败: %v", tid, cacheErr)
+		}
 	}
 	return err
 }
@@ -159,7 +182,9 @@ func (r *policyRepository) Detach(ctx context.Context, subType, subCode, policyC
 	err := r.dao.Unbind(ctx, subType, subCode, policyCode)
 	if err == nil && r.cache != nil {
 		tid := ctxutil.GetTenantID(ctx).Int64()
-		_ = r.cache.DeleteAttached(ctx, tid, subType, subCode)
+		if cacheErr := r.cache.DeleteAttached(ctx, tid, subType, subCode); cacheErr != nil {
+			log.Printf("租户 %d 的权限缓存失效失败: %v", tid, cacheErr)
+		}
 	}
 	return err
 }
@@ -171,12 +196,16 @@ func (r *policyRepository) DetachAllFromUser(ctx context.Context, username strin
 	}
 	// 挂载缓存按租户分片，账号删除跨租户生效，必须把各租户下的用户名缓存一并驱逐
 	if r.cache != nil {
-		if err := r.cache.DeleteAttachedForAllTenants(ctx, domain.SubjectTypeUser, username); err != nil {
-			elog.DefaultLogger.Warn("删除账号后驱逐用户策略挂载缓存失败",
-				elog.String("username", username),
-				elog.FieldErr(err),
-			)
-		}
+		dao.AfterCommit(ctx, func() {
+			cleanCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+			defer cancel()
+			if err := r.cache.DeleteAttachedForAllTenants(cleanCtx, domain.SubjectTypeUser, username); err != nil {
+				elog.DefaultLogger.Warn("删除账号后驱逐用户策略挂载缓存失败",
+					elog.String("username", username),
+					elog.FieldErr(err),
+				)
+			}
+		})
 	}
 	return nil
 }
@@ -196,6 +225,7 @@ func (r *policyRepository) GetAttachedBySubjects(ctx context.Context, subjects [
 	}
 
 	tid := ctxutil.GetTenantID(ctx).Int64()
+	snapshot := r.policySnapshot(ctx)
 
 	// 1. 过滤非法主体并去重
 	validSubjects := lo.UniqBy(lo.Filter(subjects, func(s domain.Subject, _ int) bool {
@@ -208,8 +238,8 @@ func (r *policyRepository) GetAttachedBySubjects(ctx context.Context, subjects [
 	var missingSubjects []domain.Subject
 
 	// 2. 第一阶段：使用 MGET 批量从主体挂载关系缓存中获取 codes，避免 N 次串行 Redis RTT
-	if r.cache != nil {
-		hitMap, missSubs, cacheErr := r.cache.BatchGetAttachedCodes(ctx, tid, validSubjects)
+	if snapshot != nil {
+		hitMap, missSubs, cacheErr := snapshot.BatchGetAttachedCodes(ctx, tid, validSubjects)
 		if cacheErr == nil {
 			for urn, codes := range hitMap {
 				subjectCodesMap[urn] = codes
@@ -241,8 +271,8 @@ func (r *policyRepository) GetAttachedBySubjects(ctx context.Context, subjects [
 			subjectCodesMap[urn] = codes
 
 			// 回填挂载关系缓存 (空切片防穿透)
-			if r.cache != nil {
-				_ = r.cache.SetAttachedCodes(ctx, tid, sub.Type, sub.ID, codes)
+			if snapshot != nil {
+				_ = snapshot.SetAttachedCodes(ctx, tid, sub.Type, sub.ID, codes)
 			}
 		}
 	}
@@ -253,7 +283,7 @@ func (r *policyRepository) GetAttachedBySubjects(ctx context.Context, subjects [
 		return map[string][]domain.Policy{}, nil
 	}
 
-	policies, err := r.getPoliciesByCodes(ctx, tid, allCodes)
+	policies, err := r.getPoliciesByCodes(ctx, snapshot, tid, allCodes)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +311,7 @@ func (r *policyRepository) GetAttachedBySubjects(ctx context.Context, subjects [
 }
 
 // getPoliciesByCodes 批量获取策略详情 (优先查详情缓存，缺失部分批量查库并回填)
-func (r *policyRepository) getPoliciesByCodes(ctx context.Context, tid int64, codes []string) ([]domain.Policy, error) {
+func (r *policyRepository) getPoliciesByCodes(ctx context.Context, snapshot cache.IPolicyCache, tid int64, codes []string) ([]domain.Policy, error) {
 	if len(codes) == 0 {
 		return nil, nil
 	}
@@ -293,8 +323,8 @@ func (r *policyRepository) getPoliciesByCodes(ctx context.Context, tid int64, co
 		err          error
 	)
 
-	if r.cache != nil {
-		hitMap, missingCodes, err = r.cache.GetPoliciesByCodes(ctx, tid, uniqCodes)
+	if snapshot != nil {
+		hitMap, missingCodes, err = snapshot.GetPoliciesByCodes(ctx, tid, uniqCodes)
 		if err != nil {
 			missingCodes = uniqCodes
 			hitMap = make(map[string]domain.Policy)
@@ -313,8 +343,8 @@ func (r *policyRepository) getPoliciesByCodes(ctx context.Context, tid int64, co
 		for _, p := range dbPolicies {
 			hitMap[p.Code] = p
 		}
-		if r.cache != nil {
-			_ = r.cache.SetPolicies(ctx, tid, dbPolicies)
+		if snapshot != nil {
+			_ = snapshot.SetPolicies(ctx, tid, dbPolicies)
 		}
 	}
 
@@ -379,8 +409,14 @@ func (r *policyRepository) toDAO(p domain.Policy) dao.Policy {
 	}
 }
 
-func (r *policyRepository) ListAssignments(ctx context.Context, offset, limit int64, subType string, keyword string, policyType uint8) ([]dao.PolicyAssignment, int64, error) {
-	return r.dao.ListAssignments(ctx, offset, limit, subType, keyword, policyType)
+func (r *policyRepository) ListAssignments(ctx context.Context, offset, limit int64, subType string, keyword string, policyType uint8) ([]domain.SubjectPolicyAssignment, int64, error) {
+	rows, total, err := r.dao.ListAssignments(ctx, offset, limit, subType, keyword, policyType)
+	if err != nil {
+		return nil, 0, fmt.Errorf("查询授权关系失败: %w", err)
+	}
+	return lo.Map(rows, func(a dao.PolicyAssignment, _ int) domain.SubjectPolicyAssignment {
+		return domain.SubjectPolicyAssignment{ID: a.Id, Ctime: a.Ctime, SubType: a.SubType, SubCode: a.SubCode, PolicyCode: a.PolicyCode}
+	}), total, nil
 }
 
 const buildBatchSize = 1000
@@ -416,7 +452,9 @@ func (r *policyRepository) BatchAttach(ctx context.Context, subjects []domain.Su
 	// 3. 若有实际插入产生，精准失效受影响主体的挂载缓存
 	if res.Inserted > 0 && r.cache != nil {
 		tid := ctxutil.GetTenantID(ctx).Int64()
-		_ = r.cache.DeleteAttachedBySubjects(ctx, tid, subjects)
+		if cacheErr := r.cache.DeleteAttachedBySubjects(ctx, tid, subjects); cacheErr != nil {
+			log.Printf("租户 %d 的权限缓存失效失败: %v", tid, cacheErr)
+		}
 	}
 
 	return res, nil
@@ -456,7 +494,9 @@ func (r *policyRepository) BatchDetach(ctx context.Context, assignments []domain
 		}), func(s domain.Subject) string {
 			return s.Type + ":" + s.ID
 		})
-		_ = r.cache.DeleteAttachedBySubjects(ctx, tid, affectedSubjects)
+		if cacheErr := r.cache.DeleteAttachedBySubjects(ctx, tid, affectedSubjects); cacheErr != nil {
+			log.Printf("租户 %d 的权限缓存失效失败: %v", tid, cacheErr)
+		}
 	}
 
 	return totalAffected, nil
@@ -483,7 +523,9 @@ func (r *policyRepository) DeletePolicy(ctx context.Context, code string) error 
 	err := r.dao.Delete(ctx, code)
 	if err == nil && r.cache != nil {
 		tid := ctxutil.GetTenantID(ctx).Int64()
-		_ = r.cache.DeletePolicyByCode(ctx, tid, code)
+		if cacheErr := r.cache.DeletePolicyByCode(ctx, tid, code); cacheErr != nil {
+			log.Printf("租户 %d 的权限缓存失效失败: %v", tid, cacheErr)
+		}
 	}
 	return err
 }
@@ -492,7 +534,9 @@ func (r *policyRepository) BatchDeletePolicies(ctx context.Context, codes []stri
 	err := r.dao.BatchDelete(ctx, codes)
 	if err == nil && r.cache != nil {
 		tid := ctxutil.GetTenantID(ctx).Int64()
-		_ = r.cache.DeletePoliciesByCodes(ctx, tid, codes)
+		if cacheErr := r.cache.DeletePoliciesByCodes(ctx, tid, codes); cacheErr != nil {
+			log.Printf("租户 %d 的权限缓存失效失败: %v", tid, cacheErr)
+		}
 	}
 	return err
 }

@@ -27,7 +27,7 @@ func TestCollectorCollect(t *testing.T) {
 			name: "PrefixAndSource: 带有 source 与 apiPathPrefix 的扫描收集",
 			setupRouter: func(engine *gin.Engine) []SyncOption {
 				reg := NewRegistry("cmdb", "ssh", "SSH")
-				routes := Mount(engine, MountOptions{}, func(r *Routes) {
+				routes := Mount(engine, MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *Routes) {
 					r.Protected(reg).POST("/sftp/delete", "sftp_delete", "删除文件", func(ctx *gin.Context) {
 						ctx.Status(http.StatusNoContent)
 					})
@@ -57,7 +57,7 @@ func TestCollectorCollect(t *testing.T) {
 						Values: []pbac.Operand{pbac.Ref(pbac.PrincipalUsername)},
 					}},
 				}
-				routes := Mount(engine, MountOptions{}, func(r *Routes) {
+				routes := Mount(engine, MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *Routes) {
 					r.Protected(registry).POST("/history", "history", "历史工单", func(ctx *gin.Context) {
 						ctx.Status(http.StatusNoContent)
 					}).AccessScope(pbac.FilterProfile("ticket_history.v1"), preset)
@@ -91,7 +91,7 @@ func TestCollectorCollect(t *testing.T) {
 					Needs("iam:dept:view")
 
 				// 2. 多个物理 API 干净挂载
-				routes := Mount(engine, MountOptions{}, func(r *Routes) {
+				routes := Mount(engine, MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *Routes) {
 					g := r.Authorized()
 					g.POST("/api/user/list", h1, view.Route())
 					g.GET("/api/user/detail", h2, view.Route(WithName("用户详情")))
@@ -132,7 +132,7 @@ func TestCollectorCollect(t *testing.T) {
 				h1 := func(ctx *gin.Context) { ctx.Status(http.StatusOK) }
 				h2 := func(ctx *gin.Context) { ctx.Status(http.StatusOK) }
 
-				routes := Mount(engine, MountOptions{}, func(r *Routes) {
+				routes := Mount(engine, MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *Routes) {
 					g := r.Authorized()
 					// 主接口声明 "用户列表"
 					g.POST("/api/user/list", h1, reg.Define("用户列表", "view").Route())
@@ -174,7 +174,7 @@ func TestCollectorCollect(t *testing.T) {
 				h1 := func(ctx *gin.Context) { ctx.Status(http.StatusOK) }
 				h2 := func(ctx *gin.Context) { ctx.Status(http.StatusOK) }
 
-				routes := Mount(engine, MountOptions{}, func(r *Routes) {
+				routes := Mount(engine, MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *Routes) {
 					r.Protected(versionReg).POST("/api/version/list", "view", "版本列表", h1)
 					r.Protected(projectReg).POST("/api/project/list", "view", "项目列表", h2)
 				})

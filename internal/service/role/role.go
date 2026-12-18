@@ -3,10 +3,10 @@ package role
 import (
 	"context"
 
+	"github.com/Duke1616/eiam/internal/authz"
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/errs"
 	"github.com/Duke1616/eiam/internal/repository"
-	"github.com/Duke1616/eiam/internal/service/permission/checker"
 	"github.com/Duke1616/eiam/internal/service/policy"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/casbin/casbin/v2"
@@ -46,13 +46,13 @@ type IRoleService interface {
 type roleService struct {
 	repo      repository.IRoleRepository
 	policySvc policy.IPolicyService
-	boundary  checker.IBoundaryChecker
+	boundary  authz.IBoundaryChecker
 	enforcer  *casbin.SyncedEnforcer
 }
 
 // NewRoleService 创建角色服务实例
 func NewRoleService(repo repository.IRoleRepository, policySvc policy.IPolicyService,
-	boundary checker.IBoundaryChecker, enforcer *casbin.SyncedEnforcer) IRoleService {
+	boundary authz.IBoundaryChecker, enforcer *casbin.SyncedEnforcer) IRoleService {
 	return &roleService{
 		repo:      repo,
 		policySvc: policySvc,

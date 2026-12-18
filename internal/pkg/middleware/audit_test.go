@@ -110,7 +110,7 @@ func TestAuditMiddleware_Exclusion(t *testing.T) {
 	routes := capability.NewRouteRegistry(engine)
 	engine.Use(builder.build(routes.LookupRequest))
 
-	routes.Mount(capability.MountOptions{}, func(r *capability.Routes) {
+	routes.Mount(capability.MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *capability.Routes) {
 		priv := r.Protected(reg, "/api")
 		// 1. 普通需审计写接口 (未声明 NoAudit，应正常记录)
 		priv.POST("/test/create", "create", "创建资源", func(c *gin.Context) {

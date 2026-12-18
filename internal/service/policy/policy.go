@@ -7,8 +7,8 @@ import (
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/errs"
 	"github.com/Duke1616/eiam/internal/repository"
-	"github.com/Duke1616/eiam/internal/repository/dao"
-	"github.com/Duke1616/eiam/internal/service/permission/checker"
+
+	"github.com/Duke1616/eiam/internal/authz"
 	"github.com/Duke1616/eiam/pkg/pbac"
 )
 
@@ -49,7 +49,7 @@ type IPolicyService interface {
 	// ListAttachedPolicies 分页获取主体关联的策略
 	ListAttachedPolicies(ctx context.Context, subType, subCode string, offset, limit int64, keyword string, policyType domain.PolicyType) ([]domain.Policy, int64, error)
 	// ListAssignments 分页获取策略分配关系
-	ListAssignments(ctx context.Context, offset, limit int64, subType string, keyword string, policyType uint8) ([]dao.PolicyAssignment, int64, error)
+	ListAssignments(ctx context.Context, offset, limit int64, subType string, keyword string, policyType uint8) ([]domain.SubjectPolicyAssignment, int64, error)
 	// ListByCodes 根据一组策略标识码获取策略详情
 	ListByCodes(ctx context.Context, codes []string) ([]domain.Policy, error)
 	// ListByTypes 获取指定类型的策略列表
@@ -67,10 +67,10 @@ type IPolicyService interface {
 
 type policyService struct {
 	repo     repository.IPolicyRepository
-	boundary checker.IBoundaryChecker
+	boundary authz.IBoundaryChecker
 }
 
-func NewPolicyService(repo repository.IPolicyRepository, boundary checker.IBoundaryChecker) IPolicyService {
+func NewPolicyService(repo repository.IPolicyRepository, boundary authz.IBoundaryChecker) IPolicyService {
 	return &policyService{
 		repo:     repo,
 		boundary: boundary,
@@ -229,7 +229,7 @@ func (s *policyService) ListAttachedPolicies(ctx context.Context, subType, subCo
 	return ps, total, nil
 }
 
-func (s *policyService) ListAssignments(ctx context.Context, offset, limit int64, subType string, keyword string, policyType uint8) ([]dao.PolicyAssignment, int64, error) {
+func (s *policyService) ListAssignments(ctx context.Context, offset, limit int64, subType string, keyword string, policyType uint8) ([]domain.SubjectPolicyAssignment, int64, error) {
 	return s.repo.ListAssignments(ctx, offset, limit, subType, keyword, policyType)
 }
 

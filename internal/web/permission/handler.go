@@ -164,7 +164,7 @@ func (h *Handler) CheckPolicy(ctx *ginx.Context, req CheckPolicyReq) (ginx.Resul
 
 	username := claims.Data["username"]
 
-	decision, err := h.svc.CheckAPIDecision(newCtx, username, req.Service, req.Method, req.Path, req.RequireBinding)
+	decision, err := h.svc.CheckAPIDecision(newCtx, username, req.Service, req.Method, req.Path)
 	if err != nil {
 		return ginx.Result{
 			Code: 0,

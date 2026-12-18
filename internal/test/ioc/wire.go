@@ -3,12 +3,12 @@
 package testioc
 
 import (
+	"github.com/Duke1616/eiam/internal/authz"
 	"github.com/Duke1616/eiam/internal/pkg/searcher"
 	"github.com/Duke1616/eiam/internal/repository"
 	"github.com/Duke1616/eiam/internal/repository/cache"
 	"github.com/Duke1616/eiam/internal/repository/dao"
 	"github.com/Duke1616/eiam/internal/service/permission"
-	"github.com/Duke1616/eiam/internal/service/permission/checker"
 	policysvc "github.com/Duke1616/eiam/internal/service/policy"
 	"github.com/Duke1616/eiam/internal/service/resource"
 	"github.com/Duke1616/eiam/internal/service/role"
@@ -27,6 +27,8 @@ func InitPermissionSuiteDeps() (*PermissionSuiteDeps, error) {
 		// 基础组件：使用 testioc 本地定义的 InitDB 和 InitRedis (与生产隔离)
 		InitDB,
 		InitRedis,
+		mainioc.InitRoleWatcher,
+		mainioc.InitRoleNotifier,
 		mainioc.InitCasbin,
 		mainioc.InitOPA,
 		ProvideTestSubjectRegistry,
@@ -54,6 +56,7 @@ func InitPermissionSuiteDeps() (*PermissionSuiteDeps, error) {
 		repository.NewRoleRepository,
 		repository.NewResourceRepository,
 		repository.NewPermissionRepository,
+		repository.NewRoleBindingRepository,
 		repository.NewPolicyRepository,
 		repository.NewServiceRepository,
 		repository.NewUserRepository,
@@ -63,7 +66,7 @@ func InitPermissionSuiteDeps() (*PermissionSuiteDeps, error) {
 		resource.NewResourceService,
 		permission.NewPermissionService,
 		policysvc.NewPolicyService,
-		checker.NewBoundaryChecker,
+		authz.NewBoundaryChecker,
 		tenant.NewTenantService,
 		tenant.NewTenantKeyService,
 

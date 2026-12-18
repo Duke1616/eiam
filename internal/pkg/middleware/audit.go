@@ -13,6 +13,7 @@ import (
 	"github.com/ecodeclub/ginx/gctx"
 	"github.com/ecodeclub/ginx/session"
 	"github.com/gin-gonic/gin"
+	"github.com/gotomicro/ego/core/elog"
 	"github.com/samber/lo"
 )
 
@@ -118,14 +119,16 @@ type IAuditRecorder interface {
 }
 
 type asyncRecorder struct {
+	logger   *elog.Component
 	producer auditevt.IAuditProducer
 	queue    chan domain.OperationLog
-	dropped  atomic.Uint64
+	lost     atomic.Uint64
 }
 
 func newAsyncRecorder(producer auditevt.IAuditProducer, bufferSize int) *asyncRecorder {
 	r := &asyncRecorder{
 		producer: producer,
+		logger:   elog.DefaultLogger.With(elog.FieldComponent("middleware.audit")),
 		queue:    make(chan domain.OperationLog, bufferSize),
 	}
 	go r.worker()
@@ -136,17 +139,31 @@ func (r *asyncRecorder) Record(log domain.OperationLog) {
 	select {
 	case r.queue <- log:
 	default:
-		r.dropped.Add(1)
+		r.reportLoss("操作审计队列已满，记录被丢弃")
+	}
+}
+
+// reportLoss 审计丢失必须留痕，但下游故障时逐条告警会反过来打死服务；
+// 按 2 的幂次采样，既能保证「丢过」一定可见，也让累计量随时间可推断。
+func (r *asyncRecorder) reportLoss(msg string, fields ...elog.Field) {
+	if n := r.lost.Add(1); n&(n-1) == 0 {
+		r.logger.Error(msg, append(fields, elog.Int64("lost_total", int64(n)))...)
 	}
 }
 
 func (r *asyncRecorder) worker() {
 	for log := range r.queue {
 		func() {
-			defer func() { _ = recover() }()
+			defer func() {
+				if rec := recover(); rec != nil {
+					r.reportLoss("操作审计写入 Panic", elog.Any("panic", rec))
+				}
+			}()
 			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 			defer cancel()
-			_ = r.producer.RecordOperation(ctx, log)
+			if err := r.producer.RecordOperation(ctx, log); err != nil {
+				r.reportLoss("操作审计写入失败", elog.FieldErr(err))
+			}
 		}()
 	}
 }

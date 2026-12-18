@@ -257,3 +257,40 @@ func (c *EntityCache[T]) SetMulti(ctx context.Context, tid int64, items []T) err
 func stringToBytes(s string) []byte {
 	return unsafe.Slice(unsafe.StringData(s), len(s))
 }
+
+const VERSIONED_FILL_SCRIPT = `
+if (redis.call('GET', KEYS[1]) or '') ~= ARGV[1] then return 0 end
+redis.call('PSETEX',KEYS[2],ARGV[2],ARGV[3])
+return 1`
+
+// 查库期间若发生失效，先前读到的值不能覆盖更新后的状态。
+func (c *EntityCache[T]) fillVersioned(ctx context.Context, tid int64, key, version string, items []T) error {
+	if len(items) == 0 {
+		return nil
+	}
+	pipe := c.client.Pipeline()
+	for _, item := range items {
+		code := c.keyFn(item)
+		if code == "" {
+			continue
+		}
+		raw, err := c.serializer.Marshal(item)
+		if err != nil {
+			return fmt.Errorf("序列化缓存实体: %w", err)
+		}
+		pipe.Eval(ctx, VERSIONED_FILL_SCRIPT, []string{key, c.Key(tid, code)}, version, c.JitterTTL().Milliseconds(), raw)
+	}
+	_, err := pipe.Exec(ctx)
+	return err
+}
+
+func invalidateKeys(ctx context.Context, client redis.Cmdable, generation string, keys []string) error {
+	_, err := client.TxPipelined(ctx, func(p redis.Pipeliner) error {
+		p.Incr(ctx, generation)
+		if len(keys) > 0 {
+			p.Del(ctx, keys...)
+		}
+		return nil
+	})
+	return err
+}

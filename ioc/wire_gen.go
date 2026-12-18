@@ -7,6 +7,7 @@
 package ioc
 
 import (
+	"github.com/Duke1616/eiam/internal/authz"
 	"github.com/Duke1616/eiam/internal/event/audit"
 	"github.com/Duke1616/eiam/internal/grpc"
 	"github.com/Duke1616/eiam/internal/repository"
@@ -23,7 +24,6 @@ import (
 	"github.com/Duke1616/eiam/internal/service/idp/saml"
 	"github.com/Duke1616/eiam/internal/service/invitation"
 	"github.com/Duke1616/eiam/internal/service/permission"
-	"github.com/Duke1616/eiam/internal/service/permission/checker"
 	"github.com/Duke1616/eiam/internal/service/policy"
 	"github.com/Duke1616/eiam/internal/service/resource"
 	"github.com/Duke1616/eiam/internal/service/resource/ingestion"
@@ -74,14 +74,17 @@ func InitApp() (*App, error) {
 	iPermissionDAO := dao.NewPermissionDAO(db)
 	iPermissionCache := cache.NewPermissionCache(cmdable)
 	iPermissionRepository := repository.NewPermissionRepository(iPermissionDAO, iPermissionCache)
-	iBoundaryChecker := checker.NewBoundaryChecker(iPermissionRepository)
+	iBoundaryChecker := authz.NewBoundaryChecker(iPermissionRepository)
 	iPolicyService := policy.NewPolicyService(iPolicyRepository, iBoundaryChecker)
-	syncedEnforcer := InitCasbin(db)
+	watcher := InitRoleWatcher()
+	syncedEnforcer := InitCasbin(db, watcher)
 	iRoleService := role.NewRoleService(iRoleRepository, iPolicyService, iBoundaryChecker, syncedEnforcer)
 	iTenantKeyDAO := dao.NewTenantKeyDAO(db)
 	iTenantKeyRepository := repository.NewTenantKeyRepository(iTenantKeyDAO)
 	iTenantKeyService := tenant.NewTenantKeyService(iTenantKeyRepository)
-	iTenantService := tenant.NewTenantService(iTenantRepository, iUserRepository, iRoleService, syncedEnforcer, iTenantKeyService)
+	roleChangeNotifier := InitRoleNotifier(syncedEnforcer, watcher)
+	iRoleBindingRepository := repository.NewRoleBindingRepository(iPermissionDAO, roleChangeNotifier)
+	iTenantService := tenant.NewTenantService(iTenantRepository, iUserRepository, iRoleService, syncedEnforcer, iTenantKeyService, iRoleBindingRepository)
 	iIdentitySourceDAO := dao.NewIdentitySourceDAO(db)
 	iIdentitySourceCache := cache.NewIdentitySourceCache(cmdable)
 	iIdentitySourceRepository := repository.NewIdentitySourceRepository(iIdentitySourceDAO, iIdentitySourceCache)
@@ -106,7 +109,7 @@ func InitApp() (*App, error) {
 	iServiceRepository := repository.NewServiceRepository(iServiceDAO)
 	iResourceService := resource.NewResourceService(iResourceRepository, iServiceRepository, iPermissionRepository)
 	iAuthorizer := InitOPA()
-	iPermissionService := permission.NewPermissionService(syncedEnforcer, iPolicyService, iRoleService, iSubjectRegistry, iResourceService, iPermissionRepository, iAuthorizer, iBoundaryChecker, iTenantRepository, iUserRepository)
+	iPermissionService := permission.NewPermissionService(syncedEnforcer, iPolicyService, iRoleService, iSubjectRegistry, iResourceService, iPermissionRepository, iAuthorizer, iBoundaryChecker, iTenantRepository, iUserRepository, iRoleBindingRepository)
 	registry := InitLinkageRegistry()
 	iLifecycleService := user.NewLifecycleService(iUserRepository, iGroupRepository, iDepartmentRepository, iTenantRepository, iPersonalTokenRepository, iPermissionService, registry)
 	client := InitRedisSearch()
@@ -159,8 +162,9 @@ func InitApp() (*App, error) {
 	}
 	iSamlService := saml.NewSamlService(iCertificateManager, iClaimsResolver, iApplicationRepository)
 	idpHandler := idp2.NewHandler(idpIService, iOidcService, iCasService, iSamlService)
+	iocWebRoutes := initWebRoutes(handler, policyHandler, tenantHandler, permissionHandler, roleHandler, departmentHandler, groupHandler, identity_sourceHandler, invitationHandler, discoveryHandler, auditHandler, idpHandler)
 	tenancyBuilder := middleware.NewTenancyBuilder(provider)
-	webServer := InitGinWebServer(provider, listener, v, handler, policyHandler, tenantHandler, permissionHandler, roleHandler, departmentHandler, groupHandler, identity_sourceHandler, invitationHandler, discoveryHandler, auditHandler, idpHandler, tenancyBuilder, iPermissionService, iAuditProducer)
+	webServer := InitGinWebServer(provider, listener, v, iocWebRoutes, tenancyBuilder, iPermissionService, iAuditProducer)
 	registryRegistry := InitRegistry(clientv3Client)
 	userServiceServer := grpc.NewUserServer(iUserService, iPermissionService)
 	tenantServiceServer := grpc.NewTenantServiceServer(iTenantKeyService)

@@ -58,7 +58,7 @@ func TestAuthorizeWithRoutes(t *testing.T) {
 		})
 	}
 	require.Len(t, requests, 1)
-	assert.Equal(t, checkPolicyReq{Service: "task", Method: http.MethodGet, Path: "/tasks/:id", RequireBinding: true, IncludeIdentity: true}, <-requests)
+	assert.Equal(t, checkPolicyReq{Service: "task", Method: http.MethodGet, Path: "/tasks/:id", IncludeIdentity: true}, <-requests)
 }
 
 func TestResolvePolicyPath(t *testing.T) {
@@ -289,7 +289,7 @@ func TestMountRoutes(t *testing.T) {
 				}
 				var body checkPolicyReq
 				if err := json.NewDecoder(req.Body).Decode(&body); err != nil || !body.IncludeIdentity ||
-					!body.RequireBinding || body.Path != "/tasks/:id" {
+					body.Path != "/tasks/:id" {
 					w.WriteHeader(http.StatusBadRequest)
 					return
 				}

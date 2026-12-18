@@ -201,7 +201,7 @@ func (s *lifecycleService) purge(ctx context.Context, u domain.User) error {
 		return fmt.Errorf("删除账号主体失败: %w", err)
 	}
 
-	// Casbin 使用独立存储。将操作放在提交前的最后一步，避免清理未完成就允许同名账号重建。
+	// 角色关系和账号在同一事务中删除，提交后才刷新内存视图。
 	if err := s.permSvc.RevokeUserAuthorizations(ctx, u.Username); err != nil {
 		return fmt.Errorf("撤销账号授权失败: %w", err)
 	}

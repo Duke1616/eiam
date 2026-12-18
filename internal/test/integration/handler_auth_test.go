@@ -204,6 +204,10 @@ func (s *HandlerAuthTestSuite) TestAPIAuthorization() {
 			defer s.clearAll()
 
 			s.ensureAdminRole(context.Background())
+			seedActiveUser(s.T(), s.db, 9999, "creator_user")
+			seedActiveUser(s.T(), s.db, 0, "user_1001")
+			seedActiveUser(s.T(), s.db, 0, "user_1002")
+			seedActiveUser(s.T(), s.db, 0, "user_1003")
 			tid, err := s.tenantSvc.CreateTenant(context.Background(), "测试用例", "test888", "creator_user", 9999)
 			require.NoError(s.T(), err)
 			s.testTid = tid

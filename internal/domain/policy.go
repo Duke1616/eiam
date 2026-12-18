@@ -198,6 +198,8 @@ type BatchResult struct {
 
 // SubjectPolicyAssignment 主体与策略的显式分配关系
 type SubjectPolicyAssignment struct {
+	ID         int64
+	Ctime      int64
 	SubType    string
 	SubCode    string
 	PolicyCode string

@@ -49,11 +49,11 @@ type AttachPolicyReq struct {
 }
 
 type CheckPolicyReq struct {
-	IncludeIdentity bool   `json:"include_identity,omitempty"`
-	RequireBinding  bool   `json:"require_binding,omitempty"`
-	Service         string `json:"service"`
-	Path            string `json:"path"`
-	Method          string `json:"method"`
+	IncludeIdentity bool `json:"include_identity,omitempty"`
+
+	Service string `json:"service"`
+	Path    string `json:"path"`
+	Method  string `json:"method"`
 }
 
 type AuthorizeResult = pbac.Decision

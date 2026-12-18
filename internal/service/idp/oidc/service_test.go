@@ -254,25 +254,32 @@ func TestService_ConsentFlow(t *testing.T) {
 	}
 	data, _ := json.Marshal(consentInfo)
 
-	// 1. 获取 Consent 详情 (只读缓存)
-	oidcCache.EXPECT().GetConsentContext(gomock.Any(), "consent_123").Return(data, nil)
+	// 1. 获取 Consent 详情 (只读缓存)：非授权人不得读取应用与权限清单
+	oidcCache.EXPECT().GetConsentContext(gomock.Any(), "999:consent_123").Return(nil, nil)
+	oidcCache.EXPECT().GetConsentContext(gomock.Any(), "101:consent_123").Return(data, nil)
 
 	tenantSvc := tenantmocks.NewMockITenantService(ctrl)
 	svc := NewService(repo, nil, claimsResolver, tenantSvc, oidcCache, km, audit)
-	info, err := svc.GetConsentInfo(context.Background(), "consent_123")
+	_, err := svc.GetConsentInfo(context.Background(), "consent_123", 999)
+	assert.ErrorIs(t, err, errs.ErrInvalidAuthRequest)
+
+	info, err := svc.GetConsentInfo(context.Background(), "consent_123", 101)
 	assert.NoError(t, err)
 	assert.Equal(t, "Grafana", info.ClientName)
 
 	// 2. 用户点击拒绝
-	oidcCache.EXPECT().GetAndDelConsentContext(gomock.Any(), "consent_123").Return(data, nil)
-	deniedURL, err := svc.ConfirmConsent(context.Background(), "consent_123", false)
+	oidcCache.EXPECT().GetAndDelConsentContext(gomock.Any(), "999:consent_123").Return(nil, nil)
+	oidcCache.EXPECT().GetAndDelConsentContext(gomock.Any(), "101:consent_123").Return(data, nil)
+	_, err = svc.ConfirmConsent(context.Background(), "consent_123", 999, false)
+	assert.ErrorIs(t, err, errs.ErrInvalidAuthRequest)
+	deniedURL, err := svc.ConfirmConsent(context.Background(), "consent_123", 101, false)
 	assert.NoError(t, err)
 	assert.Contains(t, deniedURL, "error=access_denied")
 
 	// 3. 用户点击同意
-	oidcCache.EXPECT().GetAndDelConsentContext(gomock.Any(), "consent_123").Return(data, nil)
+	oidcCache.EXPECT().GetAndDelConsentContext(gomock.Any(), "101:consent_123").Return(data, nil)
 	oidcCache.EXPECT().SaveAuthCodeContext(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
-	approvedURL, err := svc.ConfirmConsent(context.Background(), "consent_123", true)
+	approvedURL, err := svc.ConfirmConsent(context.Background(), "consent_123", 101, true)
 	assert.NoError(t, err)
 	assert.Contains(t, approvedURL, "code=")
 	assert.Contains(t, approvedURL, "state=state_111")
@@ -666,6 +673,79 @@ func TestGetUserInfoResolvesIdentityOnce(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, "7", info.Subject)
 			assert.Equal(t, tc.wantRoles, info.Roles)
+		})
+	}
+}
+
+func TestReadConsent(t *testing.T) {
+	testCases := []struct {
+		name     string
+		data     string
+		loadErr  error
+		wantErr  error
+		wantInfo *domain.ConsentInfo
+	}{
+		{
+			name:     "本人读取有效授权会话",
+			data:     `{"user_id":7,"consent_id":"abc","client_name":"Grafana"}`,
+			wantInfo: &domain.ConsentInfo{UserID: 7, ConsentID: "abc", ClientName: "Grafana"},
+		},
+		{
+			name:    "过期会话",
+			wantErr: errs.ErrInvalidAuthRequest,
+		},
+		{
+			name:    "其他用户的会话与过期会话返回相同错误",
+			data:    `{"user_id":8}`,
+			wantErr: errs.ErrInvalidAuthRequest,
+		},
+		{
+			name:    "依赖超时保留错误链",
+			loadErr: context.DeadlineExceeded,
+			wantErr: context.DeadlineExceeded,
+		},
+		{
+			name:    "请求取消保留错误链",
+			loadErr: context.Canceled,
+			wantErr: context.Canceled,
+		},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			load := func(_ context.Context, key string) ([]byte, error) {
+				require.Equal(t, "7:abc", key)
+				return []byte(tc.data), tc.loadErr
+			}
+
+			info, err := readConsent(t.Context(), "abc", 7, load)
+
+			require.ErrorIs(t, err, tc.wantErr)
+			require.Equal(t, tc.wantInfo, info)
+		})
+	}
+}
+
+func TestReadConsent_InvalidIdentitySkipsCache(t *testing.T) {
+	testCases := []struct {
+		name      string
+		userID    int64
+		consentID string
+	}{
+		{name: "未登录", consentID: "abc"},
+		{name: "无效用户编号", userID: -1, consentID: "abc"},
+		{name: "缺少授权编号", userID: 7},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			load := func(context.Context, string) ([]byte, error) {
+				t.Fatal("无效请求不应访问缓存")
+				return nil, nil
+			}
+
+			info, err := readConsent(t.Context(), tc.consentID, tc.userID, load)
+
+			require.ErrorIs(t, err, errs.ErrInvalidAuthRequest)
+			require.Nil(t, info)
 		})
 	}
 }

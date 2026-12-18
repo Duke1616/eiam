@@ -137,10 +137,12 @@ func (s *PermissionSuite) TestCheckAPI() {
 				_ = s.permSvc.BindResourcesToPermission(ctx, pid, "iam:user:view", []string{api.URN()})
 
 				// 分配角色 (由于 CreateTenant 时系统已自动分配过一次，此处主要确保 Casbin 策略完整)
+				seedActiveUser(s.T(), s.db, 0, "admin_user")
 				_, _ = s.permSvc.AssignRoleToUser(ctx, "admin_user", "admin")
 			},
 			run: func(ctx context.Context, tid int64) {
-				ok, err := s.permSvc.CheckAPI(ctx, "admin_user", serviceName, "GET", "/api/v1/users")
+				decision, err := s.permSvc.CheckAPIDecision(ctx, "admin_user", serviceName, "GET", "/api/v1/users")
+				ok := decision.Allowed
 				assert.NoError(s.T(), err)
 				assert.True(s.T(), ok)
 			},
@@ -161,10 +163,12 @@ func (s *PermissionSuite) TestCheckAPI() {
 						}},
 					},
 				})
+				seedActiveUser(s.T(), s.db, 0, "dev_user")
 				_, _ = s.permSvc.AssignRoleToUser(ctx, "dev_user", "DEVELOPER")
 			},
 			run: func(ctx context.Context, tid int64) {
-				ok, err := s.permSvc.CheckAPI(ctx, "dev_user", serviceName, "GET", "/api/v1/users")
+				decision, err := s.permSvc.CheckAPIDecision(ctx, "dev_user", serviceName, "GET", "/api/v1/users")
+				ok := decision.Allowed
 				assert.NoError(s.T(), err)
 				assert.True(s.T(), ok)
 			},
@@ -177,13 +181,15 @@ func (s *PermissionSuite) TestCheckAPI() {
 				pid, _ := s.permSvc.CreatePermission(ctx, domain.Permission{Code: "iam:user:view"})
 				_ = s.permSvc.BindResourcesToPermission(ctx, pid, "iam:user:view", []string{api.URN()})
 
+				seedActiveUser(s.T(), s.db, 999, "hacker_user")
 				otherTid, _ := s.tenantSvc.CreateTenant(context.Background(), "黑客空间", "hacker", "hacker_user", 999)
 				otherCtx := ctxutil.WithTenantID(context.Background(), otherTid)
 				_, _ = s.roleSvc.Create(otherCtx, domain.Role{Code: "DEV_HACKER"})
 				_, _ = s.permSvc.AssignRoleToUser(otherCtx, "hacker_user", "DEV_HACKER")
 			},
 			run: func(ctx context.Context, tid int64) {
-				ok, err := s.permSvc.CheckAPI(ctx, "hacker_user", serviceName, "GET", "/api/v1/users")
+				decision, err := s.permSvc.CheckAPIDecision(ctx, "hacker_user", serviceName, "GET", "/api/v1/users")
+				ok := decision.Allowed
 				assert.NoError(s.T(), err)
 				assert.False(s.T(), ok)
 			},
@@ -194,7 +200,8 @@ func (s *PermissionSuite) TestCheckAPI() {
 				_, _ = s.permSvc.AssignRoleToUser(ctx, "super_user", "super_admin")
 			},
 			run: func(ctx context.Context, tid int64) {
-				ok, err := s.permSvc.CheckAPI(ctx, "super_user", serviceName, "POST", "/unknown")
+				decision, err := s.permSvc.CheckAPIDecision(ctx, "super_user", serviceName, "POST", "/unknown")
+				ok := decision.Allowed
 				assert.NoError(s.T(), err)
 				assert.False(s.T(), ok)
 			},
@@ -206,6 +213,8 @@ func (s *PermissionSuite) TestCheckAPI() {
 			defer s.clearAll()
 			// 在调用 CreateTenant 之前，必须确保物理层存在 ADMIN/SUPER_ADMIN 角色条目
 			s.ensureAdminRole(context.Background())
+
+			seedActiveUser(s.T(), s.db, 8888, "super_user")
 
 			tid, err := s.tenantSvc.CreateTenant(context.Background(), "测试用例", "test", "super_user", 8888)
 			require.NoError(s.T(), err)
@@ -224,6 +233,8 @@ func (s *PermissionSuite) TestCheckAPI() {
 func (s *PermissionSuite) TestRoleCycleDetection() {
 	s.clearAll()
 	s.ensureAdminRole(context.Background())
+
+	seedActiveUser(s.T(), s.db, 1, "admin")
 
 	tid, err := s.tenantSvc.CreateTenant(context.Background(), "循环测试", "cycle", "admin", 1)
 	require.NoError(s.T(), err)
@@ -456,6 +467,7 @@ func (s *PermissionSuite) TestCheckAPI_CacheLifecycle() {
 			before: func(ctx context.Context, tid int64) (string, string, string, string) {
 				s.setupAPIWithPermission(ctx, serviceName, "GET", "/api/v1/orders", "order:view")
 				s.setupRoleWithInlineAction(ctx, "ORDER_OPERATOR", "订单操作员", "order:view")
+				seedActiveUser(s.T(), s.db, 0, "alice")
 				_, err := s.permSvc.AssignRoleToUser(ctx, "alice", "ORDER_OPERATOR")
 				s.Require().NoError(err)
 
@@ -489,6 +501,8 @@ func (s *PermissionSuite) TestCheckAPI_CacheLifecycle() {
 				})
 				s.Require().NoError(err)
 
+				seedActiveUser(s.T(), s.db, 0, "bob")
+
 				err = s.policySvc.AttachPolicyToUser(ctx, "bob", "ORDER_CREATOR_POLICY")
 				s.Require().NoError(err)
 
@@ -515,6 +529,8 @@ func (s *PermissionSuite) TestCheckAPI_CacheLifecycle() {
 				})
 				s.Require().NoError(err)
 
+				seedActiveUser(s.T(), s.db, 0, "carol")
+
 				err = s.policySvc.AttachPolicyToUser(ctx, "carol", "ORDER_EDITOR_POLICY")
 				s.Require().NoError(err)
 
@@ -538,6 +554,7 @@ func (s *PermissionSuite) TestCheckAPI_CacheLifecycle() {
 			before: func(ctx context.Context, tid int64) (string, string, string, string) {
 				s.setupAPIWithPermission(ctx, serviceName, "DELETE", "/api/v1/orders", "order:delete")
 				roleID := s.setupRoleWithInlineAction(ctx, "TEMP_ADMIN", "临时管理员", "order:delete")
+				seedActiveUser(s.T(), s.db, 0, "dave")
 				_, err := s.permSvc.AssignRoleToUser(ctx, "dave", "TEMP_ADMIN")
 				s.Require().NoError(err)
 
@@ -564,6 +581,8 @@ func (s *PermissionSuite) TestCheckAPI_CacheLifecycle() {
 			defer s.clearAll()
 			s.ensureAdminRole(context.Background())
 
+			seedActiveUser(s.T(), s.db, int64(8000+i), "super_user")
+
 			tid, err := s.tenantSvc.CreateTenant(context.Background(), tc.name, fmt.Sprintf("corp_%d", i), "super_user", int64(8000+i))
 			s.Require().NoError(err)
 			ctx := ctxutil.WithTenantID(context.Background(), tid)
@@ -572,7 +591,8 @@ func (s *PermissionSuite) TestCheckAPI_CacheLifecycle() {
 			cacheKey, username, method, path := tc.before(ctx, tid)
 
 			// 2. 首次鉴权请求 (冷启动)，验证鉴权通过并自动回填 Redis
-			ok, err := s.permSvc.CheckAPI(ctx, username, serviceName, method, path)
+			decision, err := s.permSvc.CheckAPIDecision(ctx, username, serviceName, method, path)
+			ok := decision.Allowed
 			s.Require().NoError(err)
 			assert.True(s.T(), ok, "初始授权鉴权应当通过")
 
@@ -582,7 +602,8 @@ func (s *PermissionSuite) TestCheckAPI_CacheLifecycle() {
 			assert.Equal(s.T(), int64(1), exists, "首次鉴权后 Redis 缓存必须被成功写入")
 
 			// 验证二次鉴权直接走缓存放行
-			ok, err = s.permSvc.CheckAPI(ctx, username, serviceName, method, path)
+			decision, err = s.permSvc.CheckAPIDecision(ctx, username, serviceName, method, path)
+			ok = decision.Allowed
 			s.Require().NoError(err)
 			assert.True(s.T(), ok, "命中缓存后的鉴权依然应通过")
 
@@ -598,7 +619,9 @@ func (s *PermissionSuite) TestCheckAPI_CacheLifecycle() {
 				s.Require().NoError(err)
 				assert.Equal(s.T(), int64(0), exists, "权限变更后 Redis 缓存必须被精准淘汰")
 
-				ok, err = s.permSvc.CheckAPI(ctx, username, serviceName, method, path)
+				decision, err = s.permSvc.CheckAPIDecision(ctx, username, serviceName, method, path)
+
+				ok = decision.Allowed
 				s.Require().NoError(err)
 				assert.False(s.T(), ok, "权限收回后再次鉴权必须立刻被拦截，绝无旧权限残留")
 			}

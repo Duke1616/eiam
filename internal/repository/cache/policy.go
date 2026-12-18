@@ -3,6 +3,7 @@ package cache
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -16,6 +17,7 @@ import (
 //
 //go:generate mockgen -package=cachemocks -destination=./mocks/policy.mock.go github.com/Duke1616/eiam/internal/repository/cache IPolicyCache
 type IPolicyCache interface {
+	Snapshot(ctx context.Context) (IPolicyCache, error)
 	// GetPolicyByCode 获取指定租户下的单条策略实体详情；hit 为 true 表示命中缓存
 	GetPolicyByCode(ctx context.Context, tid int64, code string) (domain.Policy, bool, error)
 	// SetPolicyByCode 缓存指定租户下的单条策略实体详情
@@ -45,8 +47,9 @@ type IPolicyCache interface {
 }
 
 type policyCache struct {
-	client redis.Cmdable
-	entity *EntityCache[domain.Policy]
+	generation string
+	client     redis.Cmdable
+	entity     *EntityCache[domain.Policy]
 }
 
 const attachedCodesPrefix = "eiam:policy:attached_codes:"
@@ -68,28 +71,50 @@ func (c *policyCache) attachedCodesKey(tid int64, subType, subCode string) strin
 	return fmt.Sprintf("%s%d:%s:%s", attachedCodesPrefix, tid, subType, subCode)
 }
 
+// 注销会跨租户清理主体挂载，因此所有策略回填共享一个版本；更新只删除受影响的键。
+const POLICY_GENERATION_KEY = "eiam:policy:generation"
+
+func (c *policyCache) Snapshot(ctx context.Context) (IPolicyCache, error) {
+	generation, err := c.client.Get(ctx, POLICY_GENERATION_KEY).Result()
+	if err != nil && !errors.Is(err, redis.Nil) {
+		return nil, fmt.Errorf("获取策略缓存版本: %w", err)
+	}
+	snapshot := *c
+	snapshot.generation = generation
+	return &snapshot, nil
+}
 func (c *policyCache) GetPolicyByCode(ctx context.Context, tid int64, code string) (domain.Policy, bool, error) {
-	return c.entity.Get(ctx, tid, code)
+	p, hit, err := c.entity.Get(ctx, tid, code)
+	if err != nil || !hit || p.TenantID != tid {
+		return domain.Policy{}, false, err
+	}
+	return p, true, nil
 }
-
 func (c *policyCache) SetPolicyByCode(ctx context.Context, tid int64, code string, p domain.Policy) error {
-	return c.entity.Set(ctx, tid, code, p)
+	if code != p.Code {
+		return fmt.Errorf("策略缓存编码不一致")
+	}
+	return c.SetPolicies(ctx, tid, []domain.Policy{p})
 }
-
 func (c *policyCache) DeletePolicyByCode(ctx context.Context, tid int64, code string) error {
-	return c.entity.Delete(ctx, tid, code)
+	return c.DeletePoliciesByCodes(ctx, tid, []string{code})
 }
-
 func (c *policyCache) DeletePoliciesByCodes(ctx context.Context, tid int64, codes []string) error {
-	return c.entity.DeleteMulti(ctx, tid, codes)
+	keys := lo.Map(codes, func(code string, _ int) string { return c.entity.Key(tid, code) })
+	return invalidateKeys(ctx, c.client, POLICY_GENERATION_KEY, keys)
 }
-
 func (c *policyCache) GetPoliciesByCodes(ctx context.Context, tid int64, codes []string) (map[string]domain.Policy, []string, error) {
-	return c.entity.GetMulti(ctx, tid, codes)
+	hits, misses, err := c.entity.GetMulti(ctx, tid, codes)
+	for code, p := range hits {
+		if p.TenantID != tid {
+			delete(hits, code)
+			misses = append(misses, code)
+		}
+	}
+	return hits, misses, err
 }
-
 func (c *policyCache) SetPolicies(ctx context.Context, tid int64, policies []domain.Policy) error {
-	return c.entity.SetMulti(ctx, tid, policies)
+	return c.entity.fillVersioned(ctx, tid, POLICY_GENERATION_KEY, c.generation, lo.Filter(policies, func(p domain.Policy, _ int) bool { return p.TenantID == tid }))
 }
 
 func (c *policyCache) GetAttachedCodes(ctx context.Context, tid int64, subType, subCode string) ([]string, bool, error) {
@@ -150,12 +175,12 @@ func (c *policyCache) SetAttachedCodes(ctx context.Context, tid int64, subType, 
 	}
 
 	key := c.attachedCodesKey(tid, subType, subCode)
-	return c.client.Set(ctx, key, data, c.entity.JitterTTL()).Err()
+	return c.client.Eval(ctx, VERSIONED_FILL_SCRIPT, []string{POLICY_GENERATION_KEY, key}, c.generation, c.entity.JitterTTL().Milliseconds(), data).Err()
 }
 
 func (c *policyCache) DeleteAttached(ctx context.Context, tid int64, subType, subCode string) error {
 	key := c.attachedCodesKey(tid, subType, subCode)
-	return c.client.Del(ctx, key).Err()
+	return invalidateKeys(ctx, c.client, POLICY_GENERATION_KEY, []string{key})
 }
 
 func (c *policyCache) DeleteAttachedBySubjects(ctx context.Context, tid int64, subjects []domain.Subject) error {
@@ -165,10 +190,7 @@ func (c *policyCache) DeleteAttachedBySubjects(ctx context.Context, tid int64, s
 		}
 		return c.attachedCodesKey(tid, sub.Type, sub.ID), true
 	}))
-	if len(keys) == 0 {
-		return nil
-	}
-	return c.client.Del(ctx, keys...).Err()
+	return invalidateKeys(ctx, c.client, POLICY_GENERATION_KEY, keys)
 }
 
 // DeleteAttachedForAllTenants 按主体后缀匹配驱逐，主体编码可能含通配字符，不能交给 Redis 模式匹配
@@ -195,8 +217,5 @@ func (c *policyCache) DeleteAttachedForAllTenants(ctx context.Context, subType, 
 		cursor = next
 	}
 
-	if len(keys) == 0 {
-		return nil
-	}
-	return c.client.Del(ctx, keys...).Err()
+	return invalidateKeys(ctx, c.client, POLICY_GENERATION_KEY, keys)
 }

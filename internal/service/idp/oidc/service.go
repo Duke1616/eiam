@@ -57,9 +57,10 @@ type IOidcService interface {
 	// Authorize 校验授权请求，对于第三方应用触发 Consent，对于第一方应用直接签发 Code
 	Authorize(ctx context.Context, req AuthorizeRequest) (*AuthorizeResult, error)
 	// GetConsentInfo 获取待确认的授权信息详情 (用于前端展示授权页面)
-	GetConsentInfo(ctx context.Context, consentID string) (*domain.ConsentInfo, error)
-	// ConfirmConsent 用户提交授权确认 (同意或拒绝)
-	ConfirmConsent(ctx context.Context, consentID string, approved bool) (string, error)
+	// userID 为当前登录用户：consentID 走前信道传递，必须校验归属才能返回授权上下文
+	GetConsentInfo(ctx context.Context, consentID string, userID int64) (*domain.ConsentInfo, error)
+	// ConfirmConsent 用户提交授权确认 (同意或拒绝)，仅授权人本人可决策
+	ConfirmConsent(ctx context.Context, consentID string, userID int64, approved bool) (string, error)
 	// ExchangeToken 使用 Grant 策略模式分发换发 Token 请求 (支持 code / refresh_token)
 	ExchangeToken(ctx context.Context, req domain.TokenRequest, issuerURL string) (*domain.OidcTokenResult, error)
 	// RevokeToken 吊销指定的 AccessToken 或 RefreshToken (RFC 7009)
@@ -211,7 +212,7 @@ func (s *service) initiateConsentFlow(
 		return nil, fmt.Errorf("序列化授权信息失败: %w", err)
 	}
 
-	if err = s.cache.SaveConsentContext(ctx, consentID, data); err != nil {
+	if err = s.cache.SaveConsentContext(ctx, consentKey(req.UserID, consentID), data); err != nil {
 		return nil, fmt.Errorf("暂存授权上下文失败: %w", err)
 	}
 
@@ -228,30 +229,40 @@ func (s *service) initiateConsentFlow(
 	}, nil
 }
 
-// GetConsentInfo 查询待用户确认的授权详情
-func (s *service) GetConsentInfo(ctx context.Context, consentID string) (*domain.ConsentInfo, error) {
-	data, err := s.cache.GetConsentContext(ctx, consentID)
-	if err != nil || len(data) == 0 {
-		return nil, fmt.Errorf("授权确认会话已失效或不存在")
-	}
+// 按授权人隔离缓存键，其他登录用户的 GETDEL 不会消费本人的授权会话。
+func consentKey(userID int64, id string) string { return fmt.Sprintf("%d:%s", userID, id) }
 
+// GetConsentInfo 查询待用户确认的授权详情
+func (s *service) GetConsentInfo(ctx context.Context, consentID string, userID int64) (*domain.ConsentInfo, error) {
+	return readConsent(ctx, consentID, userID, s.cache.GetConsentContext)
+}
+
+func readConsent(ctx context.Context, consentID string, userID int64, load func(context.Context, string) ([]byte, error)) (*domain.ConsentInfo, error) {
+	if userID <= 0 || consentID == "" {
+		return nil, errs.ErrInvalidAuthRequest
+	}
+	data, err := load(ctx, consentKey(userID, consentID))
+	if err != nil {
+		return nil, fmt.Errorf("读取授权确认会话失败: %w", err)
+	}
+	if len(data) == 0 {
+		return nil, errs.ErrInvalidAuthRequest
+	}
 	var info domain.ConsentInfo
 	if err = json.Unmarshal(data, &info); err != nil {
 		return nil, fmt.Errorf("解析授权会话失败: %w", err)
+	}
+	if info.UserID != userID {
+		return nil, errs.ErrInvalidAuthRequest
 	}
 	return &info, nil
 }
 
 // ConfirmConsent 用户点击确认或拒绝
-func (s *service) ConfirmConsent(ctx context.Context, consentID string, approved bool) (string, error) {
-	data, err := s.cache.GetAndDelConsentContext(ctx, consentID)
-	if err != nil || len(data) == 0 {
-		return "", fmt.Errorf("授权确认会话已失效")
-	}
-
-	var info domain.ConsentInfo
-	if err = json.Unmarshal(data, &info); err != nil {
-		return "", fmt.Errorf("解析授权会话失败: %w", err)
+func (s *service) ConfirmConsent(ctx context.Context, consentID string, userID int64, approved bool) (string, error) {
+	info, err := readConsent(ctx, consentID, userID, s.cache.GetAndDelConsentContext)
+	if err != nil {
+		return "", err
 	}
 
 	// 用户拒绝授权：302 回跳带 error=access_denied

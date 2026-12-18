@@ -38,9 +38,9 @@ type DeptGroupSuite struct {
 	resourceSvc resource.IResourceService
 	permSvc     permission.IPermissionService
 
-	userRepo  repository.IUserRepository
-	deptSvc   department.IDepartmentService
-	groupSvc  group.IGroupService
+	userRepo repository.IUserRepository
+	deptSvc  department.IDepartmentService
+	groupSvc group.IGroupService
 }
 
 func (s *DeptGroupSuite) SetupSuite() {
@@ -168,6 +168,7 @@ func (s *DeptGroupSuite) TestDepartment_CRUD() {
 func (s *DeptGroupSuite) TestGroup_CasbinInheritance() {
 	ctx := context.Background()
 	// 创建租户 B (tid=3)
+	seedActiveUser(s.T(), s.db, 3, "admin_b")
 	tid, err := s.tenantSvc.CreateTenant(ctx, "租户B", "t-b", "admin_b", 3)
 	s.NoError(err)
 	tCtx := ctxutil.WithTenantID(ctx, tid)
@@ -223,7 +224,8 @@ func (s *DeptGroupSuite) TestGroup_CasbinInheritance() {
 	s.True(ok)
 
 	// 7. 校验权限：该用户虽然没有被直接授权该角色，但因属于该组，应继承该角色从而获准访问
-	allowed, err := s.permSvc.CheckAPI(tCtx, "rd_engineer", "svc", "POST", "/data/edit")
+	decision, err := s.permSvc.CheckAPIDecision(tCtx, "rd_engineer", "svc", "POST", "/data/edit")
+	allowed := decision.Allowed
 	s.NoError(err)
 	s.True(allowed, "应当通过用户组隐式继承角色，被允许访问接口")
 
@@ -232,7 +234,9 @@ func (s *DeptGroupSuite) TestGroup_CasbinInheritance() {
 	s.NoError(err)
 	s.True(ok)
 
-	allowed, err = s.permSvc.CheckAPI(tCtx, "rd_engineer", "svc", "POST", "/data/edit")
+	decision, err = s.permSvc.CheckAPIDecision(tCtx, "rd_engineer", "svc", "POST", "/data/edit")
+
+	allowed = decision.Allowed
 	s.NoError(err)
 	s.False(allowed, "移出用户组后，用户不应再具有该组分配的角色权限")
 }

@@ -82,7 +82,7 @@ func (s *OIDCHandlerTestSuite) SetupTest() {
 	})
 
 	hdl := NewHandler(s.appSvc, s.svc, nil, nil)
-	capability.Mount(engine, capability.MountOptions{}, func(r *capability.Routes) {
+	capability.Mount(engine, capability.MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *capability.Routes) {
 		r.MountHandlers(hdl)
 	})
 	s.server = engine
@@ -603,8 +603,9 @@ func (s *OIDCHandlerTestSuite) TestLogout() {
 
 func (s *OIDCHandlerTestSuite) TestConsent() {
 	s.T().Run("GetConsent - 获取授权信息", func(t *testing.T) {
+		// 授权人身份只能取自会话 (uid=100)，不得由前信道参数决定
 		s.svc.EXPECT().
-			GetConsentInfo(gomock.Any(), "consent_abc").
+			GetConsentInfo(gomock.Any(), "consent_abc", int64(100)).
 			Return(&domain.ConsentInfo{
 				ConsentID:  "consent_abc",
 				ClientName: "第三方应用",
@@ -634,7 +635,7 @@ func (s *OIDCHandlerTestSuite) TestConsent() {
 
 	s.T().Run("ConfirmConsent - 用户同意授权", func(t *testing.T) {
 		s.svc.EXPECT().
-			ConfirmConsent(gomock.Any(), "consent_abc", true).
+			ConfirmConsent(gomock.Any(), "consent_abc", int64(100), true).
 			Return("https://app.example.com/callback?code=new_code&state=s1", nil)
 
 		form := url.Values{"consent_id": {"consent_abc"}, "approved": {"true"}}
@@ -650,7 +651,7 @@ func (s *OIDCHandlerTestSuite) TestConsent() {
 
 	s.T().Run("ConfirmConsent - 用户拒绝授权", func(t *testing.T) {
 		s.svc.EXPECT().
-			ConfirmConsent(gomock.Any(), "consent_xyz", false).
+			ConfirmConsent(gomock.Any(), "consent_xyz", int64(100), false).
 			Return("https://app.example.com/callback?error=access_denied", nil)
 
 		form := url.Values{"consent_id": {"consent_xyz"}, "approved": {"false"}}
@@ -662,6 +663,22 @@ func (s *OIDCHandlerTestSuite) TestConsent() {
 
 		assert.Equal(t, http.StatusFound, w.Code)
 		assert.Contains(t, w.Header().Get("Location"), "access_denied")
+	})
+
+	s.T().Run("ConfirmConsent - 授权人不匹配不得回跳接入方", func(t *testing.T) {
+		s.svc.EXPECT().
+			ConfirmConsent(gomock.Any(), "consent_abc", int64(100), true).
+			Return("", errs.ErrInvalidAuthRequest)
+
+		form := url.Values{"consent_id": {"consent_abc"}, "approved": {"true"}}
+		req := httptest.NewRequest(http.MethodPost, "/api/idp/consent",
+			strings.NewReader(form.Encode()))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		w := httptest.NewRecorder()
+		s.server.ServeHTTP(w, req)
+
+		assert.Equal(t, http.StatusBadRequest, w.Code)
+		assert.Empty(t, w.Header().Get("Location"))
 	})
 }
 

@@ -63,7 +63,7 @@ func (s *SamlHandlerTestSuite) SetupTest() {
 	})
 
 	hdl := NewHandler(s.appSvc, nil, nil, s.samlSvc)
-	capability.Mount(engine, capability.MountOptions{}, func(r *capability.Routes) {
+	capability.Mount(engine, capability.MountOptions{Identity: []gin.HandlerFunc{(*gin.Context).Next}, Authorize: []gin.HandlerFunc{(*gin.Context).Next}}, func(r *capability.Routes) {
 		r.MountHandlers(hdl)
 	})
 	s.server = engine

@@ -84,7 +84,7 @@ func (a *Action) FullCode() string {
 		return a.Action
 	}
 	if a.SubModule != "" {
-		return fmt.Sprintf("%s:%s.%s:%s", a.Service, a.Module, a.SubModule, a.Action)
+		return fmt.Sprintf("%s:%s:%s", a.Service, a.SubModule, a.Action)
 	}
 	return fmt.Sprintf("%s:%s:%s", a.Service, a.Module, a.Action)
 }

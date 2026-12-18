@@ -3,10 +3,9 @@ package tenant
 import (
 	"context"
 	"errors"
-	"strconv"
-	"time"
 
 	"fmt"
+
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/errs"
 	"github.com/Duke1616/eiam/internal/repository"
@@ -66,6 +65,7 @@ type ITenantService interface {
 }
 
 type tenantService struct {
+	bindings repository.IRoleBindingRepository
 	repo     repository.ITenantRepository
 	userRepo repository.IUserRepository
 	roleSvc  role.IRoleService      // 注入角色服务：用于初始化系统固有角色
@@ -73,8 +73,9 @@ type tenantService struct {
 	keySvc   ITenantKeyService      // 注入租户凭证服务
 }
 
-func NewTenantService(r repository.ITenantRepository, userRepo repository.IUserRepository, roleSvc role.IRoleService, enforcer *casbin.SyncedEnforcer, keySvc ITenantKeyService) ITenantService {
+func NewTenantService(r repository.ITenantRepository, userRepo repository.IUserRepository, roleSvc role.IRoleService, enforcer *casbin.SyncedEnforcer, keySvc ITenantKeyService, bindings repository.IRoleBindingRepository) ITenantService {
 	return &tenantService{
+		bindings: bindings,
 		repo:     r,
 		userRepo: userRepo,
 		roleSvc:  roleSvc,
@@ -109,10 +110,7 @@ func (s *tenantService) createOwnedTenant(ctx context.Context, name, code, usern
 		if _, err = s.keySvc.GenerateKey(ctx, tenantID, keyDescription); err != nil {
 			return fmt.Errorf("生成空间默认密钥: %w", err)
 		}
-		_, err = s.enforcer.AddGroupingPolicy(
-			domain.UserSubject(username), domain.RoleSubject("admin"),
-			ctxutil.ContextID(tenantID).String(), strconv.FormatInt(time.Now().UnixMilli(), 10),
-		)
+		err = s.bindings.Insert(ctx, []domain.RoleBinding{{TenantID: tenantID, SubjectURN: domain.UserSubject(username), TargetURN: domain.RoleSubject("admin")}})
 		if err != nil {
 			return fmt.Errorf("授予空间所有者管理权限: %w", err)
 		}
@@ -198,21 +196,10 @@ func (s *tenantService) BatchInitPersonalTenant(ctx context.Context, users []dom
 				return err
 			}
 		}
-		// 最后写入 Casbin，减少数据库回滚留下独立授权的机会。
-		rules := lo.Map(filteredUsers, func(u domain.User, i int) []string {
-			return []string{
-				domain.UserSubject(u.Username),
-				domain.RoleSubject("admin"),
-				ctxutil.ContextID(savedTenants[i].ID).String(),
-			}
+		bindings := lo.Map(filteredUsers, func(u domain.User, i int) domain.RoleBinding {
+			return domain.RoleBinding{TenantID: savedTenants[i].ID, SubjectURN: domain.UserSubject(u.Username), TargetURN: domain.RoleSubject("admin")}
 		})
-
-		_, err = s.enforcer.AddGroupingPolicies(rules)
-		if err != nil {
-			return err
-		}
-
-		return nil
+		return s.bindings.Insert(ctx, bindings)
 	})
 }
 

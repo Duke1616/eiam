@@ -112,6 +112,9 @@ func NewSDKWithURL(baseURL string, opts ...Option) *SDK {
 	// 启动企业级内生合规审计批处理引擎 (Fail-Safe 丢弃保护，业务执行 0ms 延迟损耗)
 	sdk.batcher = batcher.NewBatcher(
 		sdk.flushAuditBatch,
+		batcher.WithLossReporter[OperationRecord](func(total, delta uint64) {
+			sdk.logger.Error("内生操作审计上报丢失", elog.Int64("dropped_total", int64(total)), elog.Int64("dropped_since_last_report", int64(delta)))
+		}),
 		batcher.WithBatchSize[OperationRecord](50),
 		batcher.WithBufferCap[OperationRecord](2000),
 		batcher.WithFlushInterval[OperationRecord](500*time.Millisecond),
@@ -129,8 +132,22 @@ func (s *SDK) Close() {
 
 // flushAuditBatch 后台单协程批量聚合投递至 EIAM 服务端接收端点
 func (s *SDK) flushAuditBatch(ctx context.Context, batch []OperationRecord) error {
-	var res apiResult[any]
-	return s.callAPIWithCtx(ctx, "/api/audit/batch", map[string]any{"records": batch}, &res)
+	var res apiResult[struct {
+		Received int `json:"received"`
+		Accepted int `json:"accepted"`
+		Failed   int `json:"failed"`
+	}]
+	if err := s.callAPIWithCtx(ctx, "/api/audit/batch", map[string]any{"records": batch}, &res); err != nil {
+		return fmt.Errorf("上报审计批次: %w", err)
+	}
+	data := res.Data
+	if data.Failed > 0 && data.Received == len(batch) && data.Accepted == len(batch)-data.Failed && data.Accepted >= 0 {
+		return &batcher.PartialFailure{Failed: data.Failed}
+	}
+	if res.Code != 0 || data.Failed != 0 || (data.Received != 0 && (data.Received != len(batch) || data.Accepted != len(batch))) {
+		return fmt.Errorf("审计批次未确认，业务码 %d", res.Code)
+	}
+	return nil
 }
 
 func (s *SDK) WithPathPrefix(prefix string) *SDK {
@@ -146,7 +163,6 @@ type checkLoginResp struct {
 
 type checkPolicyReq struct {
 	IncludeIdentity bool   `json:"include_identity,omitempty"`
-	RequireBinding  bool   `json:"require_binding,omitempty"`
 	Service         string `json:"service"`  // 物理维度：定位哪个服务的 API
 	Path            string `json:"path"`     // 物理维度
 	Method          string `json:"method"`   // 物理维度
@@ -226,7 +242,6 @@ func (s *SDK) checkPolicy(lookup func(*gin.Context) (capability.ResourceInfo, bo
 			Service:         info.Service,
 			Method:          ctx.Request.Method,
 			Path:            s.resolvePolicyPath(ctx.FullPath()),
-			RequireBinding:  true,
 			IncludeIdentity: true,
 		}
 		var res apiResult[authorizeResult]
