@@ -185,8 +185,8 @@ func TestSamlService_BuildLoginResponse(t *testing.T) {
 						Protocol:     domain.ProtocolSAML,
 						RedirectURIs: []string{"https://gitlab.example.com/users/auth/saml/callback"},
 					}, nil)
-				tenantSvc.EXPECT().CheckUserTenantAccess(gomock.Any(), int64(1001)).
-					Return(true, nil)
+				tenantSvc.EXPECT().EnsureMember(gomock.Any(), int64(1), int64(1001)).
+					Return(nil)
 
 				claimsResolver.EXPECT().Resolve(gomock.Any(), claims.IdentityRef{
 					TenantID: 1,

@@ -120,7 +120,7 @@ func (h *Handler) BindIdentity(ctx *ginx.Context, req BindIdentityRequest) (ginx
 func (h *Handler) UnbindIdentity(ctx *ginx.Context, req UnbindIdentityRequest) (ginx.Result, error) {
 	err := h.userSvc.UnbindIdentity(ctx.Request.Context(), req.UserID, req.Provider, req.IdentityID)
 	if err != nil {
-		return ErrInternalServer, err
+		return mapLifecycleError(err, ErrInternalServer), err
 	}
 
 	return ginx.Result{Msg: "解除绑定成功"}, nil
@@ -135,7 +135,7 @@ func (h *Handler) ManageIdentities(ctx *ginx.Context, req ManageIdentitiesReques
 
 	err := h.userSvc.ManageIdentities(ctx.Request.Context(), req.UserID, identities)
 	if err != nil {
-		return ErrInternalServer, err
+		return mapLifecycleError(err, ErrInternalServer), err
 	}
 
 	return ginx.Result{Msg: "外部身份治理信息已更新"}, nil

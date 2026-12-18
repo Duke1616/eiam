@@ -57,15 +57,27 @@ func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 		g.Define("批量绑定策略", "batch_attach").Needs(permission.Policy.View, permission.Permission.SearchSubjects),
 		ginx.B[BatchAttachPolicyReq](h.BatchAttachPolicy),
 	)
-	g.POST("/batch-detach", g.Define("批量解绑策略", "batch_detach"), ginx.B[BatchDetachPolicyReq](h.BatchDetachPolicy))
+	g.POST("/batch-detach",
+		g.Define("批量解绑策略", "batch_detach"),
+		ginx.B[BatchDetachPolicyReq](h.BatchDetachPolicy),
+	)
 
 	// 删除策略
 	g.DELETE("/delete/:code", g.Define("删除策略", "delete"), ginx.W(h.DeletePolicy))
-	g.POST("/batch-delete", g.Define("批量删除策略", "batch_delete"), ginx.B[BatchDeletePolicyReq](h.BatchDeletePolicies))
+	g.POST("/batch-delete",
+		g.Define("批量删除策略", "batch_delete"),
+		ginx.B[BatchDeletePolicyReq](h.BatchDeletePolicies),
+	)
 
 	// 跨领域查询关联策略
-	g.POST("/list/attached/user", g.For(model.User).Define("查询用户策略", "view_user_policies"), ginx.B[ListUserPoliciesReq](h.GetPoliciesByUserId))
-	g.POST("/list/attached/role", g.For(model.Role).Define("查询角色策略", "view_role_policies"), ginx.B[ListRolePoliciesReq](h.GetPoliciesByRoleCode))
+	g.POST("/list/attached/user",
+		g.For(model.User).Define("查询用户策略", "view_user_policies"),
+		ginx.B[ListUserPoliciesReq](h.GetPoliciesByUserId),
+	)
+	g.POST("/list/attached/role",
+		g.For(model.Role).Define("查询角色策略", "view_role_policies"),
+		ginx.B[ListRolePoliciesReq](h.GetPoliciesByRoleCode),
+	)
 
 	// 复用策略列表权限查询特定用户组的关联策略
 	g.POST("/list/attached/group",

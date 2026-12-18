@@ -80,8 +80,14 @@ func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 		g.Define("权限资产清单", "manifest").Needs(permcontract.Permission.MenusByUrns),
 		ginx.W(h.GetPermissionManifest),
 	)
-	g.POST("/authorizations", g.Define("授权治理列表", "view_authorizations"), ginx.B[AuthorizationQueryReq](h.ListAuthorizations))
-	g.POST("/subjects/search", g.Define("搜索授权主体", "search_subjects"), ginx.B[SearchSubjectsReq](h.SearchSubjects))
+	g.POST("/authorizations",
+		g.Define("授权治理列表", "view_authorizations"),
+		ginx.B[AuthorizationQueryReq](h.ListAuthorizations),
+	)
+	g.POST("/subjects/search",
+		g.Define("搜索授权主体", "search_subjects"),
+		ginx.B[SearchSubjectsReq](h.SearchSubjects),
+	)
 	g.POST("/menus/by_urns",
 		g.Define("批量根据 URN 查询菜单详情", "menus_by_urns").NoSync(),
 		ginx.B[QueryMenusByURNsReq](h.ListMenusByURNs),

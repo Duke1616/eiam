@@ -137,9 +137,18 @@ func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	ldapMgr.POST("/ldap/refresh_cache", ldapMgr.Define("刷新 LDAP 缓存", "refresh"), ginx.W(h.LdapRefreshCache))
 
 	// 外部身份治理
-	g.POST("/identity/manage", g.Define("治理外部身份", "manage_identity"), ginx.B[ManageIdentitiesRequest](h.ManageIdentities))
-	g.POST("/identity/unbind", g.Define("解绑外部身份", "unbind_identity"), ginx.B[UnbindIdentityRequest](h.UnbindIdentity))
+	g.POST("/identity/manage",
+		g.Define("治理外部身份", "manage_identity"),
+		ginx.B[ManageIdentitiesRequest](h.ManageIdentities),
+	)
+	g.POST("/identity/unbind",
+		g.Define("解绑外部身份", "unbind_identity"),
+		ginx.B[UnbindIdentityRequest](h.UnbindIdentity),
+	)
 
 	// 跨业务领域：角色关联用户
-	g.POST("/list/attached/role", g.For(model.Role).Define("角色关联用户列表", "view_role_members"), ginx.B[ListRoleUsersRequest](h.ListAttachedRole))
+	g.POST("/list/attached/role",
+		g.For(model.Role).Define("角色关联用户列表", "view_role_members"),
+		ginx.B[ListRoleUsersRequest](h.ListAttachedRole),
+	)
 }

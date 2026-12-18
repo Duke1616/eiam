@@ -44,8 +44,14 @@ func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	g := server.Group("/api/service")
 
 	g.POST("/list", g.Define("服务目录列表", "view"), ginx.B[ListServicesReq](h.ListServices))
-	g.POST("/create", g.Define("注册外部服务", "add"), ginx.B[RegisterExternalServiceReq](h.RegisterExternalService))
-	g.POST("/update", g.Define("更新外部服务", "edit"), ginx.B[UpdateExternalServiceReq](h.UpdateExternalService))
+	g.POST("/create",
+		g.Define("注册外部服务", "add"),
+		ginx.B[RegisterExternalServiceReq](h.RegisterExternalService),
+	)
+	g.POST("/update",
+		g.Define("更新外部服务", "edit"),
+		ginx.B[UpdateExternalServiceReq](h.UpdateExternalService),
+	)
 	g.DELETE("/delete/:code", g.Define("删除外部服务", "delete"), ginx.W(h.DeleteExternalService))
 	g.POST("/token", g.Define("签发服务令牌", "generate_token"), ginx.B[GenerateTokenReq](h.GenerateToken))
 }

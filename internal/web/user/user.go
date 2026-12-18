@@ -109,7 +109,7 @@ func (h *Handler) List(ctx *ginx.Context, req ListUserRequest) (ginx.Result, err
 
 	// 系统空间：装饰多租户成员属性
 	userIDs := lo.Map(users, func(u domain.User, _ int) int64 { return u.ID })
-	memberMap, _ := h.tenantSvc.CheckUsersInTenant(ctx.Request.Context(), userIDs)
+	memberMap, _ := h.tenantSvc.MembersOf(ctx.Request.Context(), currentTid, userIDs)
 
 	return ginx.Result{
 		Data: RetrieveUsers[UserMemberVO]{
@@ -122,7 +122,7 @@ func (h *Handler) List(ctx *ginx.Context, req ListUserRequest) (ginx.Result, err
 func (h *Handler) Update(ctx *ginx.Context, req UpdateUserReq) (ginx.Result, error) {
 	_, err := h.userSvc.Update(ctx.Request.Context(), req.ToDomain())
 	if err != nil {
-		return ErrUserUpdateFailed, err
+		return mapLifecycleError(err, ErrUserUpdateFailed), err
 	}
 	return ginx.Result{Msg: "更新用户信息成功"}, nil
 }
@@ -135,7 +135,7 @@ func (h *Handler) Detail(ctx *ginx.Context) (ginx.Result, error) {
 		return ErrUserNotFound, err
 	}
 
-	isMember, err := h.tenantSvc.CheckUserTenantAccess(ctx.Request.Context(), u.ID)
+	isMember, err := h.tenantSvc.IsMember(ctx.Request.Context(), tid, u.ID)
 	if err != nil {
 		return ginx.Result{}, err
 	}
@@ -159,6 +159,8 @@ func mapLifecycleError(err error, fallback ginx.Result) ginx.Result {
 		return ErrUserStateChanged
 	case errors.Is(err, errs.ErrUserLifecycleForbidden):
 		return ErrUserLifecycleForbidden
+	case errors.Is(err, errs.ErrTenantAccessDenied):
+		return ErrTenantAccessDenied
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		return ErrUserNotFound
 	default:

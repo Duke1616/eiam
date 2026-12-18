@@ -117,16 +117,15 @@ func (s *casService) validateServiceAndTenantAccess(ctx context.Context, userID,
 
 	// 2. 多租户安全准入防线：若应用属于具体业务租户，且用户当前处于其他租户空间，校验用户是否具备目标租户成员身份
 	if app.TenantID != ctxutil.SystemTenantID && app.TenantID != currentTenantID {
-		targetCtx := ctxutil.WithTenantID(ctx, app.TenantID)
-		hasAccess, err := s.tenantSvc.CheckUserTenantAccess(targetCtx, userID)
-		if err != nil || !hasAccess {
+		if err := s.tenantSvc.EnsureMember(ctx, app.TenantID, userID); err != nil {
 			s.logger.Warn("拦截未授权跨租户 CAS 登录请求",
 				elog.Int64("user_id", userID),
 				elog.Int64("app_tenant_id", app.TenantID),
 				elog.Int64("session_tenant_id", currentTenantID),
 				elog.String("service", service),
+				elog.FieldErr(err),
 			)
-			return nil, errs.ErrTenantAccessDenied
+			return nil, err
 		}
 	}
 

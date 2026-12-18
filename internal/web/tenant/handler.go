@@ -57,13 +57,19 @@ func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	// 1. 租户生命周期管理 (系统级治理)
 	g.POST("/create", g.Define("创建租户空间", "add"), ginx.BS[CreateTenantReq](h.CreateTenant))
 	g.POST("/list", g.Define("全量租户列表", "view"), ginx.B[ListTenantReq](h.ListTenants))
-	g.POST("/list/by-ids", g.Define("批量查询租户", "view_by_ids"), ginx.B[ListTenantsByIDsReq](h.ListTenantsByIDs))
+	g.POST("/list/by-ids",
+		g.Define("批量查询租户", "view_by_ids"),
+		ginx.B[ListTenantsByIDsReq](h.ListTenantsByIDs),
+	)
 	g.POST("/update",
 		g.Define("修改租户信息", "edit").Needs(permission.Tenant.Get),
 		ginx.B[UpdateTenantReq](h.UpdateTenant),
 	)
 	g.DELETE("/delete/:id", g.Define("删除租户空间", "delete"), ginx.W(h.DeleteTenant))
-	g.POST("/batch_delete", g.Define("批量删除租户", "batch_delete"), ginx.B[BatchDeleteTenantReq](h.BatchDeleteTenants))
+	g.POST("/batch_delete",
+		g.Define("批量删除租户", "batch_delete"),
+		ginx.B[BatchDeleteTenantReq](h.BatchDeleteTenants),
+	)
 	g.GET("/detail/:id", g.Define("查看租户详情", "get"), ginx.W(h.Detail))
 
 	// 2. 租户成员与关联治理 (通过 .TenantOverride() 启用超管跨租户覆写支持)
@@ -111,11 +117,8 @@ func (h *Handler) SwitchTenant(ctx *ginx.Context, req SwitchTenantReq, sess sess
 	uid := sess.Claims().Uid
 	username, _ := sess.Get(ctx.Context, "username").AsString()
 
-	// 1. 安全校验：确认该用户是否隶属于目标租户 (必须绑定目标租户上下文以供底层 DAO 判定)
-	targetCtx := ctxutil.WithTenantID(ctx.Request.Context(), targetTid)
-	hasAccess, accessErr := h.svc.CheckUserTenantAccess(targetCtx, uid)
-	if accessErr != nil || !hasAccess {
-		err = lo.CoalesceOrEmpty(accessErr, fmt.Errorf("无权访问目标租户空间"))
+	// 1. 安全校验：确认该用户是否隶属于目标租户 (契约即入场券)
+	if err = h.svc.EnsureMember(ctx.Request.Context(), targetTid, uid); err != nil {
 		return ErrTenantAccess, err
 	}
 

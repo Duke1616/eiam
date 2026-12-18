@@ -53,7 +53,10 @@ func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 		capability.WithTenantOverride(),
 	)
 	g.DELETE("/revoke/:code", g.Define("撤回邀请", "delete"), ginx.W(h.RevokeInvitation))
-	g.POST("/batch_revoke", g.Define("批量撤回邀请", "batch_delete"), ginx.B[BatchRevokeInvitationReq](h.BatchRevoke))
+	g.POST("/batch_revoke",
+		g.Define("批量撤回邀请", "batch_delete"),
+		ginx.B[BatchRevokeInvitationReq](h.BatchRevoke),
+	)
 
 	// 申请管理
 	g.POST("/requests",
@@ -61,7 +64,10 @@ func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 		ginx.B[Page](h.ListJoinRequests),
 		capability.WithTenantOverride(),
 	)
-	g.POST("/requests/handle", g.Define("处理申请", "handle_request"), ginx.B[HandleJoinRequestReq](h.HandleJoinRequest))
+	g.POST("/requests/handle",
+		g.Define("处理申请", "handle_request"),
+		ginx.B[HandleJoinRequestReq](h.HandleJoinRequest),
+	)
 }
 
 func (h *Handler) CreateInvitation(ctx *ginx.Context, req CreateInvitationReq) (ginx.Result, error) {

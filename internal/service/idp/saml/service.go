@@ -17,7 +17,6 @@ import (
 	"github.com/Duke1616/eiam/internal/repository"
 	"github.com/Duke1616/eiam/internal/service/idp/claims"
 	"github.com/Duke1616/eiam/internal/service/tenant"
-	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/beevik/etree"
 	"github.com/crewjam/saml"
 	"github.com/google/uuid"
@@ -223,7 +222,7 @@ func (s *samlService) BuildLoginResponse(ctx context.Context, req SamlLoginReque
 	}
 
 	// 2. 多租户准入校验：用户必须属于该应用所在的租户空间
-	if err = s.checkTenantAccess(ctx, app.TenantID, req.UserID); err != nil {
+	if err = s.tenantSvc.EnsureMember(ctx, app.TenantID, req.UserID); err != nil {
 		return nil, err
 	}
 
@@ -252,19 +251,6 @@ func (s *samlService) BuildLoginResponse(ctx context.Context, req SamlLoginReque
 		SAMLResponse: base64.StdEncoding.EncodeToString(signedXML),
 		RelayState:   req.RelayState,
 	}, nil
-}
-
-// checkTenantAccess 校验用户是否具备该应用所在租户空间的成员访问权限
-func (s *samlService) checkTenantAccess(ctx context.Context, tenantID, userID int64) error {
-	if s.tenantSvc == nil {
-		return errs.ErrTenantAccessDenied
-	}
-	targetCtx := ctxutil.WithTenantID(ctx, tenantID)
-	hasAccess, err := s.tenantSvc.CheckUserTenantAccess(targetCtx, userID)
-	if err != nil || !hasAccess {
-		return errs.ErrTenantAccessDenied
-	}
-	return nil
 }
 
 // resolveAndValidateSP 提取目标 SP EntityID 并校验应用合法性与 ACS URL 回调白名单

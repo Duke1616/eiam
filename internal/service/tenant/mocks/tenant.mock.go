@@ -269,84 +269,6 @@ func (c *MockITenantServiceBatchUnassignTenantsCall) DoAndReturn(f func(context.
 	return c
 }
 
-// CheckUserTenantAccess mocks base method.
-func (m *MockITenantService) CheckUserTenantAccess(ctx context.Context, userId int64) (bool, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CheckUserTenantAccess", ctx, userId)
-	ret0, _ := ret[0].(bool)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// CheckUserTenantAccess indicates an expected call of CheckUserTenantAccess.
-func (mr *MockITenantServiceMockRecorder) CheckUserTenantAccess(ctx, userId any) *MockITenantServiceCheckUserTenantAccessCall {
-	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckUserTenantAccess", reflect.TypeOf((*MockITenantService)(nil).CheckUserTenantAccess), ctx, userId)
-	return &MockITenantServiceCheckUserTenantAccessCall{Call: call}
-}
-
-// MockITenantServiceCheckUserTenantAccessCall wrap *gomock.Call
-type MockITenantServiceCheckUserTenantAccessCall struct {
-	*gomock.Call
-}
-
-// Return rewrite *gomock.Call.Return
-func (c *MockITenantServiceCheckUserTenantAccessCall) Return(arg0 bool, arg1 error) *MockITenantServiceCheckUserTenantAccessCall {
-	c.Call = c.Call.Return(arg0, arg1)
-	return c
-}
-
-// Do rewrite *gomock.Call.Do
-func (c *MockITenantServiceCheckUserTenantAccessCall) Do(f func(context.Context, int64) (bool, error)) *MockITenantServiceCheckUserTenantAccessCall {
-	c.Call = c.Call.Do(f)
-	return c
-}
-
-// DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockITenantServiceCheckUserTenantAccessCall) DoAndReturn(f func(context.Context, int64) (bool, error)) *MockITenantServiceCheckUserTenantAccessCall {
-	c.Call = c.Call.DoAndReturn(f)
-	return c
-}
-
-// CheckUsersInTenant mocks base method.
-func (m *MockITenantService) CheckUsersInTenant(ctx context.Context, userIds []int64) (map[int64]bool, error) {
-	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "CheckUsersInTenant", ctx, userIds)
-	ret0, _ := ret[0].(map[int64]bool)
-	ret1, _ := ret[1].(error)
-	return ret0, ret1
-}
-
-// CheckUsersInTenant indicates an expected call of CheckUsersInTenant.
-func (mr *MockITenantServiceMockRecorder) CheckUsersInTenant(ctx, userIds any) *MockITenantServiceCheckUsersInTenantCall {
-	mr.mock.ctrl.T.Helper()
-	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "CheckUsersInTenant", reflect.TypeOf((*MockITenantService)(nil).CheckUsersInTenant), ctx, userIds)
-	return &MockITenantServiceCheckUsersInTenantCall{Call: call}
-}
-
-// MockITenantServiceCheckUsersInTenantCall wrap *gomock.Call
-type MockITenantServiceCheckUsersInTenantCall struct {
-	*gomock.Call
-}
-
-// Return rewrite *gomock.Call.Return
-func (c *MockITenantServiceCheckUsersInTenantCall) Return(arg0 map[int64]bool, arg1 error) *MockITenantServiceCheckUsersInTenantCall {
-	c.Call = c.Call.Return(arg0, arg1)
-	return c
-}
-
-// Do rewrite *gomock.Call.Do
-func (c *MockITenantServiceCheckUsersInTenantCall) Do(f func(context.Context, []int64) (map[int64]bool, error)) *MockITenantServiceCheckUsersInTenantCall {
-	c.Call = c.Call.Do(f)
-	return c
-}
-
-// DoAndReturn rewrite *gomock.Call.DoAndReturn
-func (c *MockITenantServiceCheckUsersInTenantCall) DoAndReturn(f func(context.Context, []int64) (map[int64]bool, error)) *MockITenantServiceCheckUsersInTenantCall {
-	c.Call = c.Call.DoAndReturn(f)
-	return c
-}
-
 // CreateTenant mocks base method.
 func (m *MockITenantService) CreateTenant(ctx context.Context, name, code, username string, userID int64) (int64, error) {
 	m.ctrl.T.Helper()
@@ -420,6 +342,44 @@ func (c *MockITenantServiceDeleteCall) Do(f func(context.Context, int64) error) 
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
 func (c *MockITenantServiceDeleteCall) DoAndReturn(f func(context.Context, int64) error) *MockITenantServiceDeleteCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
+// EnsureMember mocks base method.
+func (m *MockITenantService) EnsureMember(ctx context.Context, tid, userId int64) error {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "EnsureMember", ctx, tid, userId)
+	ret0, _ := ret[0].(error)
+	return ret0
+}
+
+// EnsureMember indicates an expected call of EnsureMember.
+func (mr *MockITenantServiceMockRecorder) EnsureMember(ctx, tid, userId any) *MockITenantServiceEnsureMemberCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "EnsureMember", reflect.TypeOf((*MockITenantService)(nil).EnsureMember), ctx, tid, userId)
+	return &MockITenantServiceEnsureMemberCall{Call: call}
+}
+
+// MockITenantServiceEnsureMemberCall wrap *gomock.Call
+type MockITenantServiceEnsureMemberCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockITenantServiceEnsureMemberCall) Return(arg0 error) *MockITenantServiceEnsureMemberCall {
+	c.Call = c.Call.Return(arg0)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockITenantServiceEnsureMemberCall) Do(f func(context.Context, int64, int64) error) *MockITenantServiceEnsureMemberCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockITenantServiceEnsureMemberCall) DoAndReturn(f func(context.Context, int64, int64) error) *MockITenantServiceEnsureMemberCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }
@@ -581,6 +541,45 @@ func (c *MockITenantServiceInitPersonalTenantCall) DoAndReturn(f func(context.Co
 	return c
 }
 
+// IsMember mocks base method.
+func (m *MockITenantService) IsMember(ctx context.Context, tid, userId int64) (bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "IsMember", ctx, tid, userId)
+	ret0, _ := ret[0].(bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// IsMember indicates an expected call of IsMember.
+func (mr *MockITenantServiceMockRecorder) IsMember(ctx, tid, userId any) *MockITenantServiceIsMemberCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "IsMember", reflect.TypeOf((*MockITenantService)(nil).IsMember), ctx, tid, userId)
+	return &MockITenantServiceIsMemberCall{Call: call}
+}
+
+// MockITenantServiceIsMemberCall wrap *gomock.Call
+type MockITenantServiceIsMemberCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockITenantServiceIsMemberCall) Return(arg0 bool, arg1 error) *MockITenantServiceIsMemberCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockITenantServiceIsMemberCall) Do(f func(context.Context, int64, int64) (bool, error)) *MockITenantServiceIsMemberCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockITenantServiceIsMemberCall) DoAndReturn(f func(context.Context, int64, int64) (bool, error)) *MockITenantServiceIsMemberCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
 // List mocks base method.
 func (m *MockITenantService) List(ctx context.Context, offset, limit int64, keyword string) ([]domain.Tenant, int64, error) {
 	m.ctrl.T.Helper()
@@ -735,6 +734,45 @@ func (c *MockITenantServiceListMembersCall) Do(f func(context.Context, int64, in
 
 // DoAndReturn rewrite *gomock.Call.DoAndReturn
 func (c *MockITenantServiceListMembersCall) DoAndReturn(f func(context.Context, int64, int64, string) ([]domain.User, int64, error)) *MockITenantServiceListMembersCall {
+	c.Call = c.Call.DoAndReturn(f)
+	return c
+}
+
+// MembersOf mocks base method.
+func (m *MockITenantService) MembersOf(ctx context.Context, tid int64, userIds []int64) (map[int64]bool, error) {
+	m.ctrl.T.Helper()
+	ret := m.ctrl.Call(m, "MembersOf", ctx, tid, userIds)
+	ret0, _ := ret[0].(map[int64]bool)
+	ret1, _ := ret[1].(error)
+	return ret0, ret1
+}
+
+// MembersOf indicates an expected call of MembersOf.
+func (mr *MockITenantServiceMockRecorder) MembersOf(ctx, tid, userIds any) *MockITenantServiceMembersOfCall {
+	mr.mock.ctrl.T.Helper()
+	call := mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "MembersOf", reflect.TypeOf((*MockITenantService)(nil).MembersOf), ctx, tid, userIds)
+	return &MockITenantServiceMembersOfCall{Call: call}
+}
+
+// MockITenantServiceMembersOfCall wrap *gomock.Call
+type MockITenantServiceMembersOfCall struct {
+	*gomock.Call
+}
+
+// Return rewrite *gomock.Call.Return
+func (c *MockITenantServiceMembersOfCall) Return(arg0 map[int64]bool, arg1 error) *MockITenantServiceMembersOfCall {
+	c.Call = c.Call.Return(arg0, arg1)
+	return c
+}
+
+// Do rewrite *gomock.Call.Do
+func (c *MockITenantServiceMembersOfCall) Do(f func(context.Context, int64, []int64) (map[int64]bool, error)) *MockITenantServiceMembersOfCall {
+	c.Call = c.Call.Do(f)
+	return c
+}
+
+// DoAndReturn rewrite *gomock.Call.DoAndReturn
+func (c *MockITenantServiceMembersOfCall) DoAndReturn(f func(context.Context, int64, []int64) (map[int64]bool, error)) *MockITenantServiceMembersOfCall {
 	c.Call = c.Call.DoAndReturn(f)
 	return c
 }

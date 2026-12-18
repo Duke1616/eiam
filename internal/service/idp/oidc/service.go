@@ -20,7 +20,6 @@ import (
 	"github.com/Duke1616/eiam/internal/service/idp/claims"
 	"github.com/Duke1616/eiam/internal/service/idp/oidc/grant"
 	"github.com/Duke1616/eiam/internal/service/tenant"
-	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/go-jose/go-jose/v4"
 	"github.com/samber/lo"
 	"github.com/spf13/viper"
@@ -141,7 +140,7 @@ func (s *service) Authorize(ctx context.Context, req AuthorizeRequest) (*Authori
 	}
 
 	// 1. 多租户准入校验：用户必须属于该应用所在的租户空间
-	if err = s.checkTenantAccess(ctx, client.TenantID, req.UserID); err != nil {
+	if err = s.tenantSvc.EnsureMember(ctx, client.TenantID, req.UserID); err != nil {
 		return nil, err
 	}
 	req.TenantID = client.TenantID
@@ -164,16 +163,6 @@ func (s *service) Authorize(ctx context.Context, req AuthorizeRequest) (*Authori
 		RequireConsent: false,
 		RedirectURL:    redirectURL,
 	}, nil
-}
-
-// checkTenantAccess 校验用户是否具备该应用所在租户空间的成员访问权限
-func (s *service) checkTenantAccess(ctx context.Context, tenantID, userID int64) error {
-	targetCtx := ctxutil.WithTenantID(ctx, tenantID)
-	hasAccess, err := s.tenantSvc.CheckUserTenantAccess(targetCtx, userID)
-	if err != nil || !hasAccess {
-		return errs.ErrTenantAccessDenied
-	}
-	return nil
 }
 
 // initiateConsentFlow 暂存授权确认上下文并构造 Consent 重定向结果

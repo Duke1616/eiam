@@ -40,7 +40,7 @@ type IUserService interface {
 	// GetByIdentities 按外部身份标识类型与值列表批量获取用户信息
 	GetByIdentities(ctx context.Context, identityType string, values []string) ([]domain.User, error)
 
-	// SwitchTenant 切换当前激活的租户空间
+	// SwitchTenant 切换当前激活的租户空间，非目标空间成员时返回 errs.ErrTenantAccessDenied
 	SwitchTenant(ctx context.Context, uid int64, targetTenantID int64) error
 	// Invite 邀请用户进入系统
 	Invite(ctx context.Context, username string) error
@@ -51,7 +51,7 @@ type IUserService interface {
 	Search(ctx context.Context, keyword string, offset, limit int64) ([]domain.User, error)
 	// CountSearch 根据关键词获取符合条件的用户总数
 	CountSearch(ctx context.Context, keyword string) (int64, error)
-	// Update 更新用户基本资料 (Profile)
+	// Update 更新用户基本资料 (Profile)，目标用户非本租户成员时返回 errs.ErrTenantAccessDenied
 	Update(ctx context.Context, u domain.User) (int64, error)
 	// UpdatePassword 修改用户本地密码
 	UpdatePassword(ctx context.Context, uid int64, oldPassword, newPassword string) error
@@ -62,11 +62,11 @@ type IUserService interface {
 	GetAttachedUsersWithFilter(ctx context.Context, roleCode string, offset, limit int64, keyword string) ([]domain.User, int64, error)
 	// BindIdentity 手动绑定外部身份
 	BindIdentity(ctx context.Context, uid int64, identity domain.UserIdentity) error
-	// UnbindIdentity 解除外部身份绑定
+	// UnbindIdentity 解除外部身份绑定，目标用户非本租户成员时返回 errs.ErrTenantAccessDenied
 	UnbindIdentity(ctx context.Context, userID int64, provider, identityID string) error
 	// ListIdentitiesByUserID 获取用户的身份绑定列表
 	ListIdentitiesByUserID(ctx context.Context, userID int64, provider string) ([]domain.UserIdentity, error)
-	// ManageIdentities 批量治理/管理用户的外部身份绑定关系
+	// ManageIdentities 批量治理/管理用户的外部身份绑定关系，目标用户非本租户成员时返回 errs.ErrTenantAccessDenied
 	ManageIdentities(ctx context.Context, uid int64, identities []domain.UserIdentity) error
 	// GenerateBindToken 生成临时绑定令牌并存入缓存
 	GenerateBindToken(ctx context.Context, ident domain.OidcIdentity) (string, error)
@@ -121,15 +121,9 @@ func NewUserService(r repository.IUserRepository, tenantSvc tenant.ITenantServic
 }
 
 func (s *userService) SwitchTenant(ctx context.Context, uid int64, targetTenantID int64) error {
-	// 直接复用 CheckUserTenantAccess 校验 Membership 合约是否存在
-	targetCtx := ctxutil.WithTenantID(ctx, targetTenantID)
-	hasAccess, err := s.tenantSvc.CheckUserTenantAccess(targetCtx, uid)
-	if err != nil {
+	// 直接复用 EnsureMember 校验 Membership 合约是否存在
+	if err := s.tenantSvc.EnsureMember(ctx, targetTenantID, uid); err != nil {
 		return err
-	}
-
-	if !hasAccess {
-		return errs.ErrTenantAccessDenied
 	}
 
 	// 记录用户最近一次活跃租户，供后续登录免选直达
@@ -265,6 +259,9 @@ func (s *userService) CountSearch(ctx context.Context, keyword string) (int64, e
 }
 
 func (s *userService) Update(ctx context.Context, u domain.User) (int64, error) {
+	if err := s.ensureTenantScope(ctx, u.ID); err != nil {
+		return 0, err
+	}
 	return s.repo.Update(ctx, u)
 }
 
@@ -282,10 +279,27 @@ func (s *userService) BindIdentity(ctx context.Context, uid int64, identity doma
 }
 
 func (s *userService) UnbindIdentity(ctx context.Context, userID int64, provider, identityID string) error {
+	if err := s.ensureTenantScope(ctx, userID); err != nil {
+		return err
+	}
 	return s.repo.DeleteIdentity(ctx, userID, provider, identityID)
 }
 
+// ensureTenantScope 用户域三张表刻意不带 tenant_id 列（身份全局、归属靠 Membership），
+// 租户插件按设计对其放行，因此跨租户边界只能在此显式校验。
+// 放行口径与 userDAO.List 一致：系统租户按全局视角治理，其余租户仅限本空间成员。
+func (s *userService) ensureTenantScope(ctx context.Context, uid int64) error {
+	tid := ctxutil.GetTenantID(ctx).Int64()
+	if tid == ctxutil.SystemTenantID {
+		return nil
+	}
+	return s.tenantSvc.EnsureMember(ctx, tid, uid)
+}
+
 func (s *userService) ManageIdentities(ctx context.Context, uid int64, identities []domain.UserIdentity) error {
+	if err := s.ensureTenantScope(ctx, uid); err != nil {
+		return err
+	}
 	for _, id := range identities {
 		id.UserID = uid
 		// 策略：如果标识为空，则解绑；否则绑定/更新

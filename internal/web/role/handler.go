@@ -47,28 +47,46 @@ func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	g.POST("/list", g.Define("角色列表", "view"), ginx.B[ListRoleRequest](h.List))
 	g.GET("/detail/:code", g.Define("角色详情", "get"), ginx.W(h.Detail))
 	g.DELETE("/delete/:id", g.Define("删除角色", "delete"), ginx.W(h.Delete))
-	g.POST("/batch_delete", g.Define("批量删除角色", "batch_delete"), ginx.B[BatchDeleteReq](h.BatchDelete))
+	g.POST("/batch_delete",
+		g.Define("批量删除角色", "batch_delete"),
+		ginx.B[BatchDeleteReq](h.BatchDelete),
+	)
 
 	// 角色关系授权 (Relation)
 	g.POST("/batch_assign",
 		g.Define("批量分配角色", "batch_assign").Needs(permission.Role.View, permission.User.View),
 		ginx.B[BatchAssignRoleRequest](h.BatchAssignRole),
 	)
-	g.POST("/batch_unassign", g.Define("批量移除角色", "batch_unassign"), ginx.B[BatchUnassignRoleRequest](h.BatchUnassignRole))
+	g.POST("/batch_unassign",
+		g.Define("批量移除角色", "batch_unassign"),
+		ginx.B[BatchUnassignRoleRequest](h.BatchUnassignRole),
+	)
 	g.POST("/unassign", g.Define("移除角色分配", "unassign"), ginx.B[UnassignRoleRequest](h.UnassignRole))
-	g.POST("/analysis/inline", g.Define("分析内联策略", "analysis"), ginx.B[RoleAnalysisReq](h.AnalyzeInlinePolicies))
+	g.POST("/analysis/inline",
+		g.Define("分析内联策略", "analysis"),
+		ginx.B[RoleAnalysisReq](h.AnalyzeInlinePolicies),
+	)
 	g.POST("/add_parent",
 		g.Define("添加父角色", "add_parent").Needs(permission.Role.View),
 		ginx.B[RoleInheritanceReq](h.AddParentRole),
 	)
-	g.POST("/remove_parent", g.Define("移除父角色", "remove_parent"), ginx.B[RoleInheritanceReq](h.RemoveParentRole))
-	g.POST("/parents", g.Define("获取父角色", "view_parents"), ginx.B[GetParentRolesReq](h.GetParentRoles))
+	g.POST("/remove_parent",
+		g.Define("移除父角色", "remove_parent"),
+		ginx.B[RoleInheritanceReq](h.RemoveParentRole),
+	)
+	g.POST("/parents",
+		g.Define("获取父角色", "view_parents"),
+		ginx.B[GetParentRolesReq](h.GetParentRoles),
+	)
 
 	// 查询当前用户的角色 (供 User Context 使用)
 	g.GET("/mine", g.Define("查看个人角色", "view_mine"), ginx.BS[any](h.GetMyRoles))
 
 	// 跨领域：查询特定用户的关联角色
-	g.POST("/list/attached/user", g.For(model.User).Define("查询用户角色", "view_user_roles"), ginx.B[ListUserRolesRequest](h.GetRolesByUserId))
+	g.POST("/list/attached/user",
+		g.For(model.User).Define("查询用户角色", "view_user_roles"),
+		ginx.B[ListUserRolesRequest](h.GetRolesByUserId),
+	)
 }
 
 func (h *Handler) GetRolesByUserId(ctx *ginx.Context, req ListUserRolesRequest) (ginx.Result, error) {

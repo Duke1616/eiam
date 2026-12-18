@@ -54,7 +54,7 @@ func TestService_Authorize_AutoConsent(t *testing.T) {
 					Scopes:       []string{"openid", "profile"},
 				}, nil)
 
-				tenantSvc.EXPECT().CheckUserTenantAccess(gomock.Any(), int64(10)).Return(true, nil)
+				tenantSvc.EXPECT().EnsureMember(gomock.Any(), int64(1), int64(10)).Return(nil)
 				c.EXPECT().SaveAuthCodeContext(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 
 				return repo, c, tenantSvc
@@ -112,7 +112,7 @@ func TestService_Authorize_AutoConsent(t *testing.T) {
 				}, nil)
 
 				// 校验用户是否为租户 10 的成员 (返回 true)
-				tenantSvc.EXPECT().CheckUserTenantAccess(gomock.Any(), int64(100)).Return(true, nil)
+				tenantSvc.EXPECT().EnsureMember(gomock.Any(), int64(10), int64(100)).Return(nil)
 
 				c.EXPECT().SaveAuthCodeContext(gomock.Any(), gomock.Any(), gomock.Any()).DoAndReturn(
 					func(ctx context.Context, code string, data []byte) error {
@@ -155,7 +155,7 @@ func TestService_Authorize_AutoConsent(t *testing.T) {
 				}, nil)
 
 				// 用户非租户 10 成员
-				tenantSvc.EXPECT().CheckUserTenantAccess(gomock.Any(), int64(100)).Return(false, nil)
+				tenantSvc.EXPECT().EnsureMember(gomock.Any(), int64(10), int64(100)).Return(errs.ErrTenantAccessDenied)
 
 				return repo, c, tenantSvc
 			},
@@ -182,7 +182,7 @@ func TestService_Authorize_AutoConsent(t *testing.T) {
 					Scopes:       []string{"openid"},
 				}, nil)
 
-				tenantSvc.EXPECT().CheckUserTenantAccess(gomock.Any(), int64(100)).Return(true, nil)
+				tenantSvc.EXPECT().EnsureMember(gomock.Any(), int64(1), int64(100)).Return(nil)
 				c.EXPECT().SaveAuthCodeContext(gomock.Any(), gomock.Any(), gomock.Any()).Return(nil)
 
 				return repo, c, tenantSvc

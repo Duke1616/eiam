@@ -41,7 +41,10 @@ func (h *Handler) PrivateRoutes(server *capability.PrivateGroup) {
 	g := server.Group("/api/audit")
 
 	g.POST("/auth/list", g.Define("查看认证审计", "view_auth"), ginx.B[ListAuthLogReq](h.ListAuthLogs))
-	g.POST("/operation/list", g.Define("查看操作审计", "view_operation"), ginx.B[ListOperationLogReq](h.ListOperationLogs))
+	g.POST("/operation/list",
+		g.Define("查看操作审计", "view_operation"),
+		ginx.B[ListOperationLogReq](h.ListOperationLogs),
+	)
 }
 
 // ReportBatchOperations 接收微服务 SDK 批量聚合上报的操作审计日志 (零阻塞入队)

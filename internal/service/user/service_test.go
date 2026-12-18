@@ -11,6 +11,7 @@ import (
 	repomocks "github.com/Duke1616/eiam/internal/repository/mocks"
 	"github.com/Duke1616/eiam/internal/service/tenant"
 	tenantmocks "github.com/Duke1616/eiam/internal/service/tenant/mocks"
+	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.uber.org/mock/gomock"
@@ -127,7 +128,7 @@ func TestUserService_SwitchTenant(t *testing.T) {
 			mock: func(ctrl *gomock.Controller) (repository.IUserRepository, tenant.ITenantService) {
 				userRepo := repomocks.NewMockIUserRepository(ctrl)
 				tenantSvc := tenantmocks.NewMockITenantService(ctrl)
-				tenantSvc.EXPECT().CheckUserTenantAccess(gomock.Any(), int64(100)).Return(true, nil)
+				tenantSvc.EXPECT().EnsureMember(gomock.Any(), int64(10), int64(100)).Return(nil)
 				userRepo.EXPECT().UpdateLastActiveTenantID(gomock.Any(), int64(100), int64(10)).Return(nil)
 				return userRepo, tenantSvc
 			},
@@ -140,7 +141,7 @@ func TestUserService_SwitchTenant(t *testing.T) {
 			mock: func(ctrl *gomock.Controller) (repository.IUserRepository, tenant.ITenantService) {
 				userRepo := repomocks.NewMockIUserRepository(ctrl)
 				tenantSvc := tenantmocks.NewMockITenantService(ctrl)
-				tenantSvc.EXPECT().CheckUserTenantAccess(gomock.Any(), int64(100)).Return(false, nil)
+				tenantSvc.EXPECT().EnsureMember(gomock.Any(), int64(20), int64(100)).Return(errs.ErrTenantAccessDenied)
 				return userRepo, tenantSvc
 			},
 			uid:            100,
@@ -227,6 +228,78 @@ func TestUserService_Signup(t *testing.T) {
 			} else {
 				require.NoError(t, err)
 				assert.Equal(t, tc.wantID, id)
+			}
+		})
+	}
+}
+
+// TestUserService_TenantScopeGuard 用户域三表刻意不带 tenant_id 列、租户插件按设计放行，
+// 因此资料与身份绑定写入口必须自行挡住跨租户目标：拒绝分支不得触达仓储。
+func TestUserService_TenantScopeGuard(t *testing.T) {
+	const targetUID = int64(100)
+	errMemberQuery := errors.New("成员归属查询依赖故障")
+
+	testCases := []struct {
+		name string
+		// tid 为当前请求上下文所在租户空间，即治理视角的目标空间
+		tid int64
+		// guardErr 模拟 EnsureMember 的判定结果：nil=成员，非 nil 原样上传
+		guardErr error
+	}{
+		{
+			name: "系统租户按全局视角治理，免查成员直接放行",
+			tid:  ctxutil.SystemTenantID,
+		},
+		{
+			name: "本空间成员放行",
+			tid:  5,
+		},
+		{
+			name:     "跨租户目标拒绝",
+			tid:      5,
+			guardErr: errs.ErrTenantAccessDenied,
+		},
+		{
+			name:     "成员查询故障不得被当成成员放行",
+			tid:      5,
+			guardErr: errMemberQuery,
+		},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			ctrl := gomock.NewController(t)
+			defer ctrl.Finish()
+
+			repo := repomocks.NewMockIUserRepository(ctrl)
+			tenantSvc := tenantmocks.NewMockITenantService(ctrl)
+			if tc.tid != ctxutil.SystemTenantID {
+				// 三个入口各自独立走一次闸门，缺一个即意味着该写路径失去保护；
+				// 断言 tid 入参，防止闸门问错空间
+				tenantSvc.EXPECT().EnsureMember(gomock.Any(), tc.tid, targetUID).
+					Return(tc.guardErr).Times(3)
+			}
+			// 只在全绿路径挂仓储期望：拒绝分支一旦触达仓储即按非预期调用失败
+			if tc.guardErr == nil {
+				repo.EXPECT().Update(gomock.Any(), gomock.Any()).Return(targetUID, nil)
+				// UserID 由服务层盖章，夹具本身不带归属，故该断言不会自证
+				repo.EXPECT().SaveIdentity(gomock.Any(), gomock.Cond(func(id domain.UserIdentity) bool {
+					return id.UserID == targetUID && id.Provider == "feishu"
+				})).Return(nil)
+				repo.EXPECT().DeleteIdentity(gomock.Any(), targetUID, "feishu", "ou_target").Return(nil)
+			}
+
+			svc := NewUserService(repo, tenantSvc, nil, nil)
+			ctx := ctxutil.WithTenantID(context.Background(), tc.tid)
+
+			_, errUpdate := svc.Update(ctx, domain.User{ID: targetUID})
+			errManage := svc.ManageIdentities(ctx, targetUID, []domain.UserIdentity{
+				{Provider: "feishu", IdentityID: "ou_target"},
+			})
+			errUnbind := svc.UnbindIdentity(ctx, targetUID, "feishu", "ou_target")
+
+			for _, got := range []error{errUpdate, errManage, errUnbind} {
+				assert.ErrorIs(t, got, tc.guardErr)
 			}
 		})
 	}

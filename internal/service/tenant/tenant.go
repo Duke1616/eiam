@@ -14,6 +14,7 @@ import (
 	"github.com/casbin/casbin/v2"
 	"github.com/samber/lo"
 	"golang.org/x/sync/errgroup"
+	"gorm.io/gorm"
 )
 
 // ITenantService 租户业务接口
@@ -26,8 +27,11 @@ type ITenantService interface {
 	InitPersonalTenant(ctx context.Context, userId int64, username string) (int64, error)
 	// GetTenantsByUserId 查看用户属于哪些空间 (用于登录后选定或切换)
 	GetTenantsByUserId(ctx context.Context, userId int64) ([]domain.Tenant, error)
-	// CheckUserTenantAccess 校验用户是否有权进入该租户空间
-	CheckUserTenantAccess(ctx context.Context, userId int64) (bool, error)
+	// EnsureMember 断言 userId 已入驻 tid 空间：未入驻返回 errs.ErrTenantAccessDenied，
+	// 存储故障原样上传，调用方据此区分「已拒绝」与「判不了」。系统空间不内置豁免。
+	EnsureMember(ctx context.Context, tid, userId int64) error
+	// IsMember 只读判定入驻态，供前端渲染「已入驻/未入驻」，不得充当安全防线
+	IsMember(ctx context.Context, tid, userId int64) (bool, error)
 	// GetAttachedTenantsWithFilter 分页查看用户所属租户
 	GetAttachedTenantsWithFilter(ctx context.Context, userId, tid, offset, limit int64, keyword string) ([]domain.Tenant, int64, error)
 	// List 分页查看所有租户列表
@@ -44,8 +48,8 @@ type ITenantService interface {
 	GetByID(ctx context.Context, id int64) (domain.Tenant, error)
 	// ListBindsByUserIds 批量检索一组用户的入驻关联记录
 	ListBindsByUserIds(ctx context.Context, userIds []int64) (map[int64]domain.Membership, error)
-	// CheckUsersInTenant 批量判断一组用户是否已入驻指定租户，返回 map[userID]bool
-	CheckUsersInTenant(ctx context.Context, userIds []int64) (map[int64]bool, error)
+	// MembersOf 批量判定一组用户是否入驻 tid 空间，返回 map[userID]bool；口径同 IsMember，仅供展示
+	MembersOf(ctx context.Context, tid int64, userIds []int64) (map[int64]bool, error)
 	// BatchInitPersonalTenant 批量为用户初始化个人空间
 	BatchInitPersonalTenant(ctx context.Context, users []domain.User) error
 	// ListMembers 获取租户下成员列表
@@ -207,11 +211,26 @@ func (s *tenantService) GetTenantsByUserId(ctx context.Context, userId int64) ([
 	return s.repo.FindTenantsByUserId(ctx, userId)
 }
 
-func (s *tenantService) CheckUserTenantAccess(ctx context.Context, uid int64) (bool, error) {
-	// 维持原状：契约存在即代表有权进入 (Context 入场券)
-	_, err := s.repo.GetBind(ctx, uid)
+// EnsureMember / IsMember 共用同一次 membership 契约读取，差别只在失败时如何表达：
+// 防线用 EnsureMember，展示用 IsMember。
+func (s *tenantService) EnsureMember(ctx context.Context, tid, userId int64) error {
+	member, err := s.IsMember(ctx, tid, userId)
 	if err != nil {
-		return false, nil
+		return err
+	}
+	if !member {
+		return errs.ErrTenantAccessDenied
+	}
+	return nil
+}
+
+func (s *tenantService) IsMember(ctx context.Context, tid, userId int64) (bool, error) {
+	// membership DAO 的隔离列靠 Context 传参，显式 tid 在此落位，调用方无需再手摇 WithTenantID
+	if _, err := s.repo.GetBind(ctxutil.WithTenantID(ctx, tid), userId); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, nil
+		}
+		return false, fmt.Errorf("查询租户成员契约: %w", err)
 	}
 	return true, nil
 }
@@ -273,17 +292,16 @@ func (s *tenantService) ListBindsByUserIds(ctx context.Context, userIds []int64)
 	return res, nil
 }
 
-// CheckUsersInTenant 批量判断用户是否入驻指定租户。
-// 为避免超管在系统空间下被租户插件豁免后拿到多租户记录导致判断错乱，
-// 这里使用专门的按 (userIDs, tenantID) 精确查询接口。
-func (s *tenantService) CheckUsersInTenant(ctx context.Context, userIds []int64) (map[int64]bool, error) {
+// MembersOf 批量判定用户是否入驻指定租户：按 (userIDs, tenantID) 精确查询，
+// 不走插件的共享豁免，避免超管在系统空间下拿到多租户记录导致展示错乱。
+func (s *tenantService) MembersOf(ctx context.Context, tid int64, userIds []int64) (map[int64]bool, error) {
 	res := make(map[int64]bool, len(userIds))
 	if len(userIds) == 0 {
 		return res, nil
 	}
-	ms, err := s.repo.ListBindsByUsersAndTenant(ctx, userIds)
+	ms, err := s.repo.ListBindsByUsersAndTenant(ctxutil.WithTenantID(ctx, tid), userIds)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("批量查询租户成员契约: %w", err)
 	}
 	for _, m := range ms {
 		res[m.UserID] = true

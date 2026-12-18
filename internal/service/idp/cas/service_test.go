@@ -78,7 +78,7 @@ func TestCasService_GenerateAndValidateTicket(t *testing.T) {
 			RedirectURIs: []string{"https://example.com/core/auth/cas/login/"},
 		},
 	}, nil)
-	tenantSvc.EXPECT().CheckUserTenantAccess(gomock.Any(), int64(1001)).Return(false, nil)
+	tenantSvc.EXPECT().EnsureMember(gomock.Any(), int64(2), int64(1001)).Return(errs.ErrTenantAccessDenied)
 	_, err = svc.GenerateTicket(ctx, 1001, 3, 0, "admin", serviceURL)
 	assert.True(t, errors.Is(err, errs.ErrTenantAccessDenied))
 
@@ -91,7 +91,7 @@ func TestCasService_GenerateAndValidateTicket(t *testing.T) {
 			RedirectURIs: []string{"https://example.com/core/auth/cas/login/"},
 		},
 	}, nil)
-	tenantSvc.EXPECT().CheckUserTenantAccess(gomock.Any(), int64(1001)).Return(true, nil)
+	tenantSvc.EXPECT().EnsureMember(gomock.Any(), int64(2), int64(1001)).Return(nil)
 	crossTicket, err := svc.GenerateTicket(ctx, 1001, 3, 0, "admin", serviceURL)
 	require.NoError(t, err)
 	assert.True(t, strings.HasPrefix(crossTicket, "ST-"))

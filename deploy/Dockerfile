@@ -1,8 +1,8 @@
-FROM golang:1.26.0-alpine as build
+FROM golang:1.27.5-alpine as build
 MAINTAINER luankz
 WORKDIR /app
 COPY . .
-RUN go mod tidy
+RUN go mod verify
 ARG VERSION=unknown
 RUN go build -ldflags="-X main.version=${VERSION} -w -s" -a -o dist/eiam main.go
 FROM alpine:latest as deploy
