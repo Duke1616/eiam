@@ -129,15 +129,15 @@ func TestPermissionRepository_Manifest(t *testing.T) {
 	sample := domain.PermissionManifest{
 		Permissions: []domain.Permission{{Code: "demo:view"}},
 	}
-	c.EXPECT().GetManifest(gomock.Any(), false).Return(sample, nil)
-	c.EXPECT().SetManifest(gomock.Any(), false, sample).Return(nil)
+	c.EXPECT().GetManifest(gomock.Any()).Return(sample, nil)
+	c.EXPECT().SetManifest(gomock.Any(), sample).Return(nil)
 
 	repo := NewPermissionRepository(d, c)
 
-	got, err := repo.GetManifest(context.Background(), false)
+	got, err := repo.GetManifest(context.Background())
 	assert.NoError(t, err)
 	assert.Equal(t, sample, got)
 
-	err = repo.SetManifest(context.Background(), false, sample)
+	err = repo.SetManifest(context.Background(), sample)
 	assert.NoError(t, err)
 }

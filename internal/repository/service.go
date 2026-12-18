@@ -9,6 +9,8 @@ import (
 )
 
 // IServiceRepository 服务目录仓储接口
+//
+//go:generate mockgen -package=repomocks -destination=./mocks/service.mock.go github.com/Duke1616/eiam/internal/repository IServiceRepository
 type IServiceRepository interface {
 	// BatchSave 批量保存或更新服务元数据
 	BatchSave(ctx context.Context, services []domain.Service) error

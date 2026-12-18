@@ -85,18 +85,18 @@ func (mr *MockIPermissionCacheMockRecorder) GetCodesByResource(ctx, resURN any) 
 }
 
 // GetManifest mocks base method.
-func (m *MockIPermissionCache) GetManifest(ctx context.Context, isSystem bool) (domain.PermissionManifest, error) {
+func (m *MockIPermissionCache) GetManifest(ctx context.Context) (domain.PermissionManifest, error) {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "GetManifest", ctx, isSystem)
+	ret := m.ctrl.Call(m, "GetManifest", ctx)
 	ret0, _ := ret[0].(domain.PermissionManifest)
 	ret1, _ := ret[1].(error)
 	return ret0, ret1
 }
 
 // GetManifest indicates an expected call of GetManifest.
-func (mr *MockIPermissionCacheMockRecorder) GetManifest(ctx, isSystem any) *gomock.Call {
+func (mr *MockIPermissionCacheMockRecorder) GetManifest(ctx any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetManifest", reflect.TypeOf((*MockIPermissionCache)(nil).GetManifest), ctx, isSystem)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "GetManifest", reflect.TypeOf((*MockIPermissionCache)(nil).GetManifest), ctx)
 }
 
 // GetParentsByNeeds mocks base method.
@@ -144,17 +144,17 @@ func (mr *MockIPermissionCacheMockRecorder) SetCodesByResource(ctx, resURN, code
 }
 
 // SetManifest mocks base method.
-func (m *MockIPermissionCache) SetManifest(ctx context.Context, isSystem bool, manifest domain.PermissionManifest) error {
+func (m *MockIPermissionCache) SetManifest(ctx context.Context, manifest domain.PermissionManifest) error {
 	m.ctrl.T.Helper()
-	ret := m.ctrl.Call(m, "SetManifest", ctx, isSystem, manifest)
+	ret := m.ctrl.Call(m, "SetManifest", ctx, manifest)
 	ret0, _ := ret[0].(error)
 	return ret0
 }
 
 // SetManifest indicates an expected call of SetManifest.
-func (mr *MockIPermissionCacheMockRecorder) SetManifest(ctx, isSystem, manifest any) *gomock.Call {
+func (mr *MockIPermissionCacheMockRecorder) SetManifest(ctx, manifest any) *gomock.Call {
 	mr.mock.ctrl.T.Helper()
-	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetManifest", reflect.TypeOf((*MockIPermissionCache)(nil).SetManifest), ctx, isSystem, manifest)
+	return mr.mock.ctrl.RecordCallWithMethodType(mr.mock, "SetManifest", reflect.TypeOf((*MockIPermissionCache)(nil).SetManifest), ctx, manifest)
 }
 
 // SetParentsByNeeds mocks base method.

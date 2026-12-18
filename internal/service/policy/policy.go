@@ -82,7 +82,11 @@ func (s *policyService) CreatePolicy(ctx context.Context, p domain.Policy) (int6
 		return 0, err
 	}
 	// 1. 安全校验：防止非法注入系统级权限
-	if err := s.boundary.ValidateActionScopes(ctx, p.CollectActions()); err != nil {
+	actions := p.CollectActions()
+	if err := s.boundary.ValidateActionScopes(ctx, actions); err != nil {
+		return 0, err
+	}
+	if err := s.boundary.ValidateServiceOwnership(ctx, actions); err != nil {
 		return 0, err
 	}
 
@@ -100,7 +104,11 @@ func (s *policyService) UpdatePolicy(ctx context.Context, p domain.Policy) error
 		return err
 	}
 	// 1. 安全校验：防止非法注入系统级权限
-	if err := s.boundary.ValidateActionScopes(ctx, p.CollectActions()); err != nil {
+	actions := p.CollectActions()
+	if err := s.boundary.ValidateActionScopes(ctx, actions); err != nil {
+		return err
+	}
+	if err := s.boundary.ValidateServiceOwnership(ctx, actions); err != nil {
 		return err
 	}
 

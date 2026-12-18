@@ -135,6 +135,7 @@ func (s *HandlerAuthTestSuite) clearAll() {
 	s.db.Exec("DELETE FROM `permission_binding`")
 	s.db.Exec("DELETE FROM `casbin_rule`")
 	s.db.Exec("DELETE FROM `menu`")
+	s.db.Exec("DELETE FROM `service` WHERE category = 'external'")
 }
 
 func (s *HandlerAuthTestSuite) TestAPIAuthorization() {
@@ -212,6 +213,8 @@ func (s *HandlerAuthTestSuite) TestAPIAuthorization() {
 			require.NoError(s.T(), err)
 			s.testTid = tid
 			ctx := ctxutil.WithTenantID(context.Background(), tid)
+			registerPlatformServices(s.T(), s.resourceSvc, "iam")
+			registerExternalServices(s.T(), s.resourceSvc, ctx, "other")
 
 			if tc.before != nil {
 				tc.before(ctx, tid)

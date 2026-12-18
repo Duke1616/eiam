@@ -66,11 +66,13 @@ func (s *MultiTenancySuite) clearAll() {
 	s.db.Exec("DELETE FROM `permission_binding`")
 	s.db.Exec("DELETE FROM `casbin_rule`")
 	s.db.Exec("DELETE FROM `menu`")
+	s.db.Exec("DELETE FROM `service` WHERE category = 'external'")
 }
 
 // prepareSystemRoles 初始化系统预设环境 (TID=1)
 func (s *MultiTenancySuite) prepareSystemRoles(ctx context.Context) {
 	sysCtx := ctxutil.WithTenantID(ctx, ctxutil.SystemTenantID)
+	registerExternalServices(s.T(), s.resourceSvc, sysCtx, "global")
 
 	// 全局管理员角色 (穿透型)
 	_, _ = s.roleSvc.Create(sysCtx, domain.Role{

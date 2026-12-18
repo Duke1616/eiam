@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Duke1616/eiam/internal/domain"
+	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/redis/go-redis/v9"
 )
 
@@ -41,10 +42,10 @@ type IPermissionCache interface {
 	// SetPermissionsByActions 缓存 actions 对应的权限元数据列表
 	SetPermissionsByActions(ctx context.Context, actions []string, perms []domain.Permission) error
 
-	// GetManifest 获取系统级或普通租户级的权限清单缓存；未命中返回 ErrCacheNotFound
-	GetManifest(ctx context.Context, isSystem bool) (domain.PermissionManifest, error)
-	// SetManifest 缓存系统级或普通租户级的权限清单
-	SetManifest(ctx context.Context, isSystem bool, manifest domain.PermissionManifest) error
+	// GetManifest 获取当前租户的权限清单缓存；未命中返回 ErrCacheNotFound
+	GetManifest(ctx context.Context) (domain.PermissionManifest, error)
+	// SetManifest 缓存当前租户的权限清单
+	SetManifest(ctx context.Context, manifest domain.PermissionManifest) error
 	// ClearAllPermissionCaches 管道化原子清空父级拓扑依赖、动作定义以及权限清单等所有权限衍生缓存
 	ClearAllPermissionCaches(ctx context.Context) error
 }
@@ -201,15 +202,17 @@ func (c *permissionCache) SetPermissionsByActions(ctx context.Context, actions [
 	return err
 }
 
-func (c *permissionCache) manifestKey(isSystem bool) string {
-	if isSystem {
-		return "eiam:perm:manifest:sys"
-	}
-	return "eiam:perm:manifest:tenant"
+// manifestKey 清单内容随租户可见服务而异，键必须带租户维度，否则首个填充者的清单会被其他租户读到
+func (c *permissionCache) manifestKey(tid int64) string {
+	return fmt.Sprintf("eiam:perm:manifest:%d", tid)
 }
 
-func (c *permissionCache) GetManifest(ctx context.Context, isSystem bool) (domain.PermissionManifest, error) {
-	key := c.manifestKey(isSystem)
+func (c *permissionCache) manifestKeysSet() string {
+	return "eiam:perm:manifest:keys"
+}
+
+func (c *permissionCache) GetManifest(ctx context.Context) (domain.PermissionManifest, error) {
+	key := c.manifestKey(ctxutil.GetTenantID(ctx).Int64())
 	val, err := c.client.Get(ctx, key).Bytes()
 	if err != nil {
 		if errors.Is(err, redis.Nil) {
@@ -226,23 +229,29 @@ func (c *permissionCache) GetManifest(ctx context.Context, isSystem bool) (domai
 	return manifest, nil
 }
 
-func (c *permissionCache) SetManifest(ctx context.Context, isSystem bool, manifest domain.PermissionManifest) error {
+func (c *permissionCache) SetManifest(ctx context.Context, manifest domain.PermissionManifest) error {
 	data, err := json.Marshal(manifest)
 	if err != nil {
 		return fmt.Errorf("序列化权限清单缓存失败: %w", err)
 	}
 
-	key := c.manifestKey(isSystem)
+	key := c.manifestKey(ctxutil.GetTenantID(ctx).Int64())
+	setKey := c.manifestKeysSet()
 	ttl := c.jitterTTL(c.ttl)
 
-	return c.client.Set(ctx, key, data, ttl).Err()
+	pipe := c.client.Pipeline()
+	pipe.Set(ctx, key, data, ttl)
+	pipe.SAdd(ctx, setKey, key)
+	pipe.Expire(ctx, setKey, ttl+time.Hour)
+	_, err = pipe.Exec(ctx)
+	return err
 }
 
 func (c *permissionCache) ClearAllPermissionCaches(ctx context.Context) error {
 	pipe := c.client.Pipeline()
 	pipe.Eval(ctx, luaInvalidateParents, []string{c.parentKeysSet()})
 	pipe.Eval(ctx, luaInvalidateParents, []string{c.actionKeysSet()})
-	pipe.Del(ctx, c.manifestKey(true), c.manifestKey(false))
+	pipe.Eval(ctx, luaInvalidateParents, []string{c.manifestKeysSet()})
 	_, err := pipe.Exec(ctx)
 	return err
 }

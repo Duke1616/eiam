@@ -61,10 +61,10 @@ type IPermissionRepository interface {
 	DeletePermissionsByServiceAndCodes(ctx context.Context, service, source string, codes []string) error
 	// PhysicalClearService 物理清除该服务下的所有权限元数据及资源映射关系 (用于强一致同步)
 	PhysicalClearService(ctx context.Context, service, source string) error
-	// GetManifest 获取系统级或普通租户级的权限清单缓存
-	GetManifest(ctx context.Context, isSystem bool) (domain.PermissionManifest, error)
-	// SetManifest 缓存系统级或普通租户级的权限清单
-	SetManifest(ctx context.Context, isSystem bool, manifest domain.PermissionManifest) error
+	// GetManifest 获取当前租户的权限清单缓存
+	GetManifest(ctx context.Context) (domain.PermissionManifest, error)
+	// SetManifest 缓存当前租户的权限清单
+	SetManifest(ctx context.Context, manifest domain.PermissionManifest) error
 	// ClearAllPermissionCaches 管道化原子清空权限拓扑、动作元数据及权限清单缓存
 	ClearAllPermissionCaches(ctx context.Context) error
 	// Transaction 开启事务支持
@@ -431,12 +431,12 @@ func (r *PermissionRepository) PhysicalClearService(ctx context.Context, service
 	return r.dao.DeletePermissionsByServiceAndCodes(ctx, service, source, nil)
 }
 
-func (r *PermissionRepository) GetManifest(ctx context.Context, isSystem bool) (domain.PermissionManifest, error) {
-	return r.cache.GetManifest(ctx, isSystem)
+func (r *PermissionRepository) GetManifest(ctx context.Context) (domain.PermissionManifest, error) {
+	return r.cache.GetManifest(ctx)
 }
 
-func (r *PermissionRepository) SetManifest(ctx context.Context, isSystem bool, manifest domain.PermissionManifest) error {
-	return r.cache.SetManifest(ctx, isSystem, manifest)
+func (r *PermissionRepository) SetManifest(ctx context.Context, manifest domain.PermissionManifest) error {
+	return r.cache.SetManifest(ctx, manifest)
 }
 
 func (r *PermissionRepository) ClearAllPermissionCaches(ctx context.Context) error {

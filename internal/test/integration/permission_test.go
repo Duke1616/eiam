@@ -66,6 +66,8 @@ func (s *PermissionSuite) SetupSuite() {
 	s.policySvc = deps.PolicySvc
 	s.resourceSvc = deps.ResourceSvc
 	s.ctrl = gomock.NewController(s.T())
+
+	registerPlatformServices(s.T(), s.resourceSvc, "iam")
 }
 
 func (s *PermissionSuite) TearDownTest() {
@@ -87,6 +89,7 @@ func (s *PermissionSuite) clearAll() {
 	s.db.Exec("DELETE FROM `permission_binding`")
 	s.db.Exec("DELETE FROM `casbin_rule`")
 	s.db.Exec("DELETE FROM `menu`")
+	s.db.Exec("DELETE FROM `service` WHERE category = 'external'")
 	if s.redis != nil {
 		s.redis.FlushDB(context.Background())
 	}
@@ -586,6 +589,7 @@ func (s *PermissionSuite) TestCheckAPI_CacheLifecycle() {
 			tid, err := s.tenantSvc.CreateTenant(context.Background(), tc.name, fmt.Sprintf("corp_%d", i), "super_user", int64(8000+i))
 			s.Require().NoError(err)
 			ctx := ctxutil.WithTenantID(context.Background(), tid)
+			registerExternalServices(s.T(), s.resourceSvc, ctx, "order")
 
 			// 1. Before: 初始化环境、资产与主体授权
 			cacheKey, username, method, path := tc.before(ctx, tid)

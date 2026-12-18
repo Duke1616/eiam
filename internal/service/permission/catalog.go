@@ -35,10 +35,8 @@ func (s *permissionService) GetByCode(ctx context.Context, code string) (domain.
 }
 
 func (s *permissionService) GetPermissionManifest(ctx context.Context) (domain.PermissionManifest, error) {
-	isSystem := ctxutil.GetTenantID(ctx).Int64() == ctxutil.SystemTenantID
-
 	// 1. 优先尝试读取 Redis 集中缓存
-	if cachedManifest, err := s.permRepo.GetManifest(ctx, isSystem); err == nil {
+	if cachedManifest, err := s.permRepo.GetManifest(ctx); err == nil {
 		return cachedManifest, nil
 	}
 
@@ -71,14 +69,15 @@ func (s *permissionService) GetPermissionManifest(ctx context.Context) (domain.P
 	}
 
 	// 3. 数据预处理
+	svcMap := slice.ToMap(svcMetas, func(s domain.Service) string { return s.Code })
 	perms = filterByScope(ctx, perms)
+	perms = filterByServices(perms, svcMap)
 	for i := range perms {
 		if urns, ok := menuBindings[perms[i].Code]; ok && len(urns) > 0 {
 			perms[i].HasMenu = true
 			perms[i].MenuURNs = urns
 		}
 	}
-	svcMap := slice.ToMap(svcMetas, func(s domain.Service) string { return s.Code })
 
 	// 4. 构建资产树
 	serviceNodes := toServiceNodes(perms, svcMap)
@@ -89,9 +88,18 @@ func (s *permissionService) GetPermissionManifest(ctx context.Context) (domain.P
 	}
 
 	// 5. 异步/同步回写 Redis 缓存
-	_ = s.permRepo.SetManifest(ctx, isSystem, manifest)
+	_ = s.permRepo.SetManifest(ctx, manifest)
 
 	return manifest, nil
+}
+
+// filterByServices 权限资产是全局表，服务归属是租户边界的唯一依据：
+// 不在本租户可见服务目录内的权限点不得进入清单，避免授权面暴露其他租户的外部服务。
+func filterByServices(perms []domain.Permission, svcMap map[string]domain.Service) []domain.Permission {
+	return lo.Filter(perms, func(p domain.Permission, _ int) bool {
+		_, ok := svcMap[p.Service]
+		return ok
+	})
 }
 
 // filterByScope 租户隔离过滤

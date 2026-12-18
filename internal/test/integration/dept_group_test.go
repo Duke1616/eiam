@@ -88,6 +88,7 @@ func (s *DeptGroupSuite) clearAll() {
 	s.db.Exec("DELETE FROM `permission_binding`")
 	s.db.Exec("DELETE FROM `casbin_rule`")
 	s.db.Exec("DELETE FROM `menu`")
+	s.db.Exec("DELETE FROM `service` WHERE category = 'external'")
 	s.db.Exec("DELETE FROM `department`")
 	s.db.Exec("DELETE FROM `user_department`")
 	s.db.Exec("DELETE FROM `group`")
@@ -172,6 +173,7 @@ func (s *DeptGroupSuite) TestGroup_CasbinInheritance() {
 	tid, err := s.tenantSvc.CreateTenant(ctx, "租户B", "t-b", "admin_b", 3)
 	s.NoError(err)
 	tCtx := ctxutil.WithTenantID(ctx, tid)
+	registerExternalServices(s.T(), s.resourceSvc, tCtx, "perm")
 
 	// 1. 准备私有资源 API
 	api := domain.API{Service: "svc", Method: "POST", Path: "/data/edit"}

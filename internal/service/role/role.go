@@ -62,6 +62,20 @@ func NewRoleService(repo repository.IRoleRepository, policySvc policy.IPolicySer
 }
 
 func (s *roleService) Create(ctx context.Context, r domain.Role) (int64, error) {
+	// 创建角色会一并落库内联策略，必须与更新路径走同一套边界校验，否则授权闸门可被创建接口绕过
+	for _, p := range r.InlinePolicies {
+		if err := policy.ValidatePolicyExpressions(p); err != nil {
+			return 0, err
+		}
+		actions := p.CollectActions()
+		if err := s.boundary.ValidateActionScopes(ctx, actions); err != nil {
+			return 0, err
+		}
+		if err := s.boundary.ValidateServiceOwnership(ctx, actions); err != nil {
+			return 0, err
+		}
+	}
+
 	if r.TenantID == 0 {
 		r.TenantID = ctxutil.GetTenantID(ctx).Int64()
 	}
@@ -103,7 +117,11 @@ func (s *roleService) UpdateInlinePolicies(ctx context.Context, roleCode string,
 		if err := policy.ValidatePolicyExpressions(p); err != nil {
 			return err
 		}
-		if err := s.boundary.ValidateActionScopes(ctx, p.CollectActions()); err != nil {
+		actions := p.CollectActions()
+		if err := s.boundary.ValidateActionScopes(ctx, actions); err != nil {
+			return err
+		}
+		if err := s.boundary.ValidateServiceOwnership(ctx, actions); err != nil {
 			return err
 		}
 	}

@@ -68,6 +68,7 @@ func (s *PolicyTestSuite) clearAll() {
 	s.db.Exec("DELETE FROM `permission_binding`")
 	s.db.Exec("DELETE FROM `casbin_rule`")
 	s.db.Exec("DELETE FROM `menu`")
+	s.db.Exec("DELETE FROM `service` WHERE category = 'external'")
 }
 
 // ensureAdminRole 确保系统中存在基础角色，支持租户创建等后续业务
@@ -102,6 +103,7 @@ func (s *PolicyTestSuite) TestManagedPolicyAuthorization() {
 	tid, err := s.tenantSvc.CreateTenant(ctx, "策略测试租户", "policy-test", "admin_tester", 1001)
 	s.Require().NoError(err)
 	ctx = ctxutil.WithTenantID(ctx, tid)
+	registerExternalServices(s.T(), s.resourceSvc, ctx, "finance")
 
 	// 1. 创建一个托管策略：允许查看账单
 	policyCode := "p:finance:billing-view"

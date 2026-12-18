@@ -9,6 +9,8 @@ import (
 )
 
 // ITenantKeyRepository 租户密钥仓储接口：负责凭证领域模型与持久化实体的转换和媒介管理
+//
+//go:generate mockgen -package=repomocks -destination=./mocks/tenant_key.mock.go github.com/Duke1616/eiam/internal/repository ITenantKeyRepository
 type ITenantKeyRepository interface {
 	// Create 持久化保存新凭证记录
 	Create(ctx context.Context, tk domain.TenantKey) (int64, error)

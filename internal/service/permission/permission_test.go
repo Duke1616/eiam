@@ -87,7 +87,7 @@ func TestPermissionService_GetPermissionManifest_Cache(t *testing.T) {
 			mock: func(ctrl *gomock.Controller) (*repomocks.MockIPermissionRepository, *resourcemocks.MockIResourceService) {
 				repo := repomocks.NewMockIPermissionRepository(ctrl)
 				resSvc := resourcemocks.NewMockIResourceService(ctrl)
-				repo.EXPECT().GetManifest(gomock.Any(), false).Return(domain.PermissionManifest{
+				repo.EXPECT().GetManifest(gomock.Any()).Return(domain.PermissionManifest{
 					Permissions: []domain.Permission{{Code: "test:view", Name: "测试权限"}},
 				}, nil)
 				return repo, resSvc
@@ -102,13 +102,13 @@ func TestPermissionService_GetPermissionManifest_Cache(t *testing.T) {
 			mock: func(ctrl *gomock.Controller) (*repomocks.MockIPermissionRepository, *resourcemocks.MockIResourceService) {
 				repo := repomocks.NewMockIPermissionRepository(ctrl)
 				resSvc := resourcemocks.NewMockIResourceService(ctrl)
-				repo.EXPECT().GetManifest(gomock.Any(), false).Return(domain.PermissionManifest{}, cache.ErrCacheNotFound)
+				repo.EXPECT().GetManifest(gomock.Any()).Return(domain.PermissionManifest{}, cache.ErrCacheNotFound)
 				repo.EXPECT().ListAllPermissions(gomock.Any()).Return([]domain.Permission{
 					{Service: "iam", Code: "test:view", Name: "测试权限", Scope: domain.ScopeTenant},
 				}, nil)
 				resSvc.EXPECT().ListServices(gomock.Any()).Return([]domain.Service{{Code: "iam", Name: "权限系统"}}, nil)
 				repo.EXPECT().GetMenuBindings(gomock.Any()).Return(map[string][]string{}, nil)
-				repo.EXPECT().SetManifest(gomock.Any(), false, gomock.Any()).Return(nil)
+				repo.EXPECT().SetManifest(gomock.Any(), gomock.Any()).Return(nil)
 				return repo, resSvc
 			},
 			wantManifest: domain.PermissionManifest{
