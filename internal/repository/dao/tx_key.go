@@ -20,6 +20,9 @@ type commitHooks struct {
 }
 
 func (h *commitHooks) add(notify func()) {
+	if notify == nil {
+		return
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.callbacks = append(h.callbacks, notify)
@@ -27,6 +30,9 @@ func (h *commitHooks) add(notify func()) {
 
 // AfterCommit 避免事务提交之前驱逐缓存导致其他会话回填旧数据。
 func AfterCommit(ctx context.Context, notify func()) {
+	if notify == nil {
+		return
+	}
 	if hooks, ok := ctx.Value(commitKey{}).(*commitHooks); ok {
 		hooks.add(notify)
 		return

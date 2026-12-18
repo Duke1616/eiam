@@ -427,7 +427,7 @@ func (d *PermissionDAO) DeleteRoleBindings(ctx context.Context, tid int64, subje
 		if result.Error != nil {
 			return fmt.Errorf("撤销角色关系: %w", result.Error)
 		}
-		txCtx.Value(commitKey{}).(*commitHooks).add(notify)
+		AfterCommit(txCtx, notify)
 		return nil
 	})
 }

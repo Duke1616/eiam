@@ -246,24 +246,11 @@ func (t *groupTrie) toGroupNodes(sortActions func([]string), codeToSortMap map[s
 
 // sortActions 动作权重排序算法 (支持正则匹配)
 func sortActions(actions []string) {
-	// 定义正则优先级规则 (按顺序匹配，命中即止)
-	type rule struct {
-		pattern *regexp.Regexp
-		weight  int
-	}
-
-	rules := []rule{
-		{pattern: regexp.MustCompile(`^(view|list|get|manifest|show).*`), weight: 100},
-		{pattern: regexp.MustCompile(`^(add|create|save|new).*`), weight: 90},
-		{pattern: regexp.MustCompile(`^(edit|update|modify|toggle|change).*`), weight: 80},
-		{pattern: regexp.MustCompile(`^(delete|revoke|remove|drop).*`), weight: 70},
-	}
-
 	priority := func(code string) int {
 		parts := strings.Split(code, ":")
 		action := parts[len(parts)-1]
 
-		for _, r := range rules {
+		for _, r := range actionPriorityRules {
 			if r.pattern.MatchString(action) {
 				return r.weight
 			}
