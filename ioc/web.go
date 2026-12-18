@@ -72,22 +72,20 @@ func InitGinWebServer(sp session.Provider, listener net.Listener, mdls []gin.Han
 	})
 	server.Use(mdls...)
 
-	routes.Mount(
-		capability.MountOptions{
-			Identity: []gin.HandlerFunc{
-				sessionx.Authenticate(sp, 30*time.Minute),
-				tenancyBuilder.Build(),
-				pkgmiddleware.TenantOverride(routes),
-				middleware.Audit(auditProd, InitAuditMatcher(InitAuditConfig()), routes),
-			},
-			Authorize: []gin.HandlerFunc{
-				middleware.CheckPermissionWithRoutes(permSvc, routes),
-			},
-			// Gin 原先通过全局中间件为未匹配的请求执行身份链，分组后显式保留这个行为。
-			IncludeUnmatchedIdentity: true,
-		},
-		register,
-	)
+	identity := []gin.HandlerFunc{
+		sessionx.Authenticate(sp, 30*time.Minute),
+		tenancyBuilder.Build(),
+		pkgmiddleware.TenantOverride(routes),
+		middleware.Audit(auditProd, InitAuditMatcher(InitAuditConfig()), routes),
+	}
+	// 为未匹配路由保留身份链执行，延续全局中间件语义
+	server.NoRoute(identity...)
+	server.NoMethod(identity...)
+
+	routes.Mount(capability.MountOptions{
+		Identity:  identity,
+		Authorize: []gin.HandlerFunc{middleware.CheckPermissionWithRoutes(permSvc, routes)},
+	}, register)
 
 	return &WebServer{Component: server, Routes: routes}
 }

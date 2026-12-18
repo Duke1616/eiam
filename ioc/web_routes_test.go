@@ -25,11 +25,13 @@ func TestLocalWebRouteGroups(t *testing.T) {
 		c.Status(http.StatusNoContent)
 	}
 	capabilities := capability.NewRegistry("iam", "test", "测试模块")
+	identity := []gin.HandlerFunc{step("会话校验"), step("租户身份"), step("审计")}
+	engine.NoRoute(identity...)
+	engine.NoMethod(identity...)
 	registry.Mount(
 		capability.MountOptions{
-			Identity:                 []gin.HandlerFunc{step("会话校验"), step("租户身份"), step("审计")},
-			Authorize:                []gin.HandlerFunc{step("授权")},
-			IncludeUnmatchedIdentity: true,
+			Identity:  identity,
+			Authorize: []gin.HandlerFunc{step("授权")},
 		},
 		func(r *capability.Routes) {
 			r.Public().GET("/public", serve)

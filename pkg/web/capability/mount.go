@@ -16,8 +16,6 @@ type MountOptions struct {
 	Identity []gin.HandlerFunc
 	// Authorize 受控路由在 Identity 之后追加的权限校验中间件。
 	Authorize []gin.HandlerFunc
-	// IncludeUnmatchedIdentity 为未匹配路由 (NoRoute/NoMethod) 保留 Identity 链执行。
-	IncludeUnmatchedIdentity bool
 }
 
 // Collect 使用独立引擎采集声明，避免离线装配的路由被挂到服务端。
@@ -47,11 +45,6 @@ func (r *RouteRegistry) Mount(opts MountOptions, register func(*Routes)) *RouteR
 	authMiddlewares := opts.Authenticated
 	if len(authMiddlewares) == 0 {
 		authMiddlewares = opts.Identity
-	}
-
-	if opts.IncludeUnmatchedIdentity && len(opts.Identity) > 0 {
-		r.engine.NoRoute(opts.Identity...)
-		r.engine.NoMethod(opts.Identity...)
 	}
 
 	authenticated := r.Group("", authMiddlewares...)
@@ -142,8 +135,9 @@ type IdentityRouteHandler interface {
 	IdentityRoutes(server *RouteGroup)
 }
 
-// ProtectedRouteHandler 声明受控路由的处理器契约（直接绑定 IRegistry）。
-type ProtectedRouteHandler interface {
+// PrivateRouteHandler 声明受控路由的处理器契约（直接绑定 IRegistry）。
+type PrivateRouteHandler interface {
+	IRegistry
 	PrivateRoutes(server *ProtectedGroup)
 }
 
@@ -163,12 +157,8 @@ func (r *Routes) MountHandlers(handlers ...any) {
 			id.IdentityRoutes(r.Authenticated())
 			matched = true
 		}
-		if priv, ok := h.(ProtectedRouteHandler); ok {
-			reg, ok := h.(IRegistry)
-			if !ok {
-				panic(fmt.Sprintf("%T 实现了 ProtectedRouteHandler，但未嵌入或实现 capability.IRegistry", h))
-			}
-			priv.PrivateRoutes(r.Protected(reg))
+		if priv, ok := h.(PrivateRouteHandler); ok {
+			priv.PrivateRoutes(r.Protected(priv))
 			matched = true
 		}
 		if !matched {

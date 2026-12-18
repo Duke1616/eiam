@@ -23,10 +23,12 @@ func TestMountAndProtectedGroup(t *testing.T) {
 
 	engine := gin.New()
 	reg := NewRegistry("iam", "user", "用户管理")
+	identity := []gin.HandlerFunc{step("identity")}
+	engine.NoRoute(identity...)
+	engine.NoMethod(identity...)
 	routes := Mount(engine, MountOptions{
-		Identity:                 []gin.HandlerFunc{step("identity")},
-		Authorize:                []gin.HandlerFunc{step("authorize")},
-		IncludeUnmatchedIdentity: true,
+		Identity:  identity,
+		Authorize: []gin.HandlerFunc{step("authorize")},
 	}, func(r *Routes) {
 		g := r.Group("/api/user")
 		serve := func(c *gin.Context) {
