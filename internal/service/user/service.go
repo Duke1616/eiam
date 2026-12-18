@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"unicode"
+	"uuid"
 
 	"github.com/Duke1616/ecmdb/pkg/cryptox"
 	"github.com/Duke1616/eiam/internal/domain"
@@ -13,7 +14,6 @@ import (
 	"github.com/Duke1616/eiam/internal/service/tenant"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/go-webauthn/webauthn/webauthn"
-	"github.com/google/uuid"
 	"golang.org/x/crypto/bcrypt"
 	"golang.org/x/sync/errgroup"
 )

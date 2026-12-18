@@ -5,6 +5,7 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
+	"maps"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -54,9 +55,7 @@ func (p *Parser) ParseDir(dir string) ([]Endpoint, map[string]*StructDef, error)
 		}
 
 		// 1. 扫描当前文件中的结构体定义
-		for name, def := range extractStructs(file) {
-			structs[name] = def
-		}
+		maps.Copy(structs, extractStructs(file))
 
 		// 2. 扫描当前文件中的路由声明
 		endpoints = append(endpoints, p.parseFile(file)...)

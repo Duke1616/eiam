@@ -170,17 +170,15 @@ func (h *Handler) toNodeVo(node *domain.DepartmentNode) *DepartmentNode {
 	}
 
 	return &DepartmentNode{
-		Department: Department{
-			ID:         node.ID,
-			ParentID:   node.ParentID,
-			Name:       node.Name,
-			Sort:       node.Sort,
-			Leaders:    node.Leaders,
-			MainLeader: node.MainLeader,
-			Ctime:      node.Ctime,
-			Utime:      node.Utime,
-		},
-		Children: children,
+		ID:         node.ID,
+		ParentID:   node.ParentID,
+		Name:       node.Name,
+		Sort:       node.Sort,
+		Leaders:    node.Leaders,
+		MainLeader: node.MainLeader,
+		Ctime:      node.Ctime,
+		Utime:      node.Utime,
+		Children:   children,
 	}
 }
 

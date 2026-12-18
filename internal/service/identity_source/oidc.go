@@ -103,7 +103,7 @@ type AuthStrategy interface {
 	// Exchange 使用回调授权码向上游身份源换取令牌。
 	Exchange(ctx context.Context, code string) (*oauth2.Token, error)
 	// ResolveClaims 从上游凭据解析身份声明，供本地账号关联。
-	ResolveClaims(ctx context.Context, token *oauth2.Token, nonce string) (map[string]interface{}, error)
+	ResolveClaims(ctx context.Context, token *oauth2.Token, nonce string) (map[string]any, error)
 }
 
 type oidcClient struct {
@@ -168,11 +168,11 @@ func (c *oidcClient) Exchange(ctx context.Context, code string) (*oauth2.Token, 
 	return c.strategy.Exchange(ctx, code)
 }
 
-func (c *oidcClient) ResolveClaims(ctx context.Context, token *oauth2.Token, nonce string) (map[string]interface{}, error) {
+func (c *oidcClient) ResolveClaims(ctx context.Context, token *oauth2.Token, nonce string) (map[string]any, error) {
 	return c.strategy.ResolveClaims(ctx, token, nonce)
 }
 
-func (s *oidcService) fetchUserInfoByURL(ctx context.Context, token *oauth2.Token, userInfoURL string) (map[string]interface{}, error) {
+func (s *oidcService) fetchUserInfoByURL(ctx context.Context, token *oauth2.Token, userInfoURL string) (map[string]any, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, userInfoURL, nil)
 	if err != nil {
 		return nil, fmt.Errorf("构造 UserInfo 请求失败: %w", err)
@@ -190,7 +190,7 @@ func (s *oidcService) fetchUserInfoByURL(ctx context.Context, token *oauth2.Toke
 		return nil, fmt.Errorf("UserInfo 返回异常状态码: %d", resp.StatusCode)
 	}
 
-	var payload map[string]interface{}
+	var payload map[string]any
 	if err = json.NewDecoder(resp.Body).Decode(&payload); err != nil {
 		return nil, fmt.Errorf("解析 UserInfo 响应失败: %w", err)
 	}
@@ -199,13 +199,13 @@ func (s *oidcService) fetchUserInfoByURL(ctx context.Context, token *oauth2.Toke
 }
 
 // 保持包级别包装兼容
-func fetchUserInfoByURL(ctx context.Context, token *oauth2.Token, userInfoURL string) (map[string]interface{}, error) {
+func fetchUserInfoByURL(ctx context.Context, token *oauth2.Token, userInfoURL string) (map[string]any, error) {
 	service := NewOidcService().(*oidcService)
 	return service.fetchUserInfoByURL(ctx, token, userInfoURL)
 }
 
-func unwrapClaims(payload map[string]interface{}) map[string]interface{} {
-	if data, ok := payload["data"].(map[string]interface{}); ok && len(data) > 0 {
+func unwrapClaims(payload map[string]any) map[string]any {
+	if data, ok := payload["data"].(map[string]any); ok && len(data) > 0 {
 		return data
 	}
 	return payload

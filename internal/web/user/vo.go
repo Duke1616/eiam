@@ -79,10 +79,10 @@ type UserMemberVO struct {
 
 type Identity struct {
 	Provider    string      `json:"provider"`
-	LdapInfo    LdapInfo    `json:"ldap_info,omitempty"`
-	WechatInfo  WechatInfo  `json:"wechat_info,omitempty"`
-	FeishuInfo  FeishuInfo  `json:"feishu_info,omitempty"`
-	PasskeyInfo PasskeyInfo `json:"passkey_info,omitempty"`
+	LdapInfo    LdapInfo    `json:"ldap_info"`
+	WechatInfo  WechatInfo  `json:"wechat_info"`
+	FeishuInfo  FeishuInfo  `json:"feishu_info"`
+	PasskeyInfo PasskeyInfo `json:"passkey_info"`
 }
 
 type LdapInfo struct {
@@ -246,7 +246,7 @@ type LdapUserList struct {
 type IdentityVo struct {
 	Provider    string      `json:"provider"`
 	IdentityID  string      `json:"identity_id"`
-	PasskeyInfo PasskeyInfo `json:"passkey_info,omitempty"`
+	PasskeyInfo PasskeyInfo `json:"passkey_info"`
 }
 
 type PasskeyInfo struct {

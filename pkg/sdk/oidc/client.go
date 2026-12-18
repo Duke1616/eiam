@@ -79,8 +79,7 @@ func (c *oidcClient) refresh(ctx context.Context, refreshToken string) (*oauth2.
 	source := c.oauth.TokenSource(c.oauthContext(ctx), &oauth2.Token{RefreshToken: refreshToken})
 	token, err := source.Token()
 	if err != nil {
-		var response *oauth2.RetrieveError
-		if errors.As(err, &response) && response.ErrorCode == "invalid_grant" {
+		if response, ok := errors.AsType[*oauth2.RetrieveError](err); ok && response.ErrorCode == "invalid_grant" {
 			return nil, errInvalidSession
 		}
 		return nil, fmt.Errorf("刷新 EIAM 令牌失败: %w", err)

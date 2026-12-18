@@ -68,8 +68,7 @@ func (e *ReflectSchemaEngine) inspectStruct(t reflect.Type) Schema {
 	var required []string
 	exampleMap := make(map[string]any, t.NumField())
 
-	for i := 0; i < t.NumField(); i++ {
-		field := t.Field(i)
+	for field := range t.Fields() {
 
 		// 忽略未导出字段
 		if !field.IsExported() {
@@ -82,7 +81,7 @@ func (e *ReflectSchemaEngine) inspectStruct(t reflect.Type) Schema {
 			continue
 		}
 
-		fieldName := strings.Split(jsonTag, ",")[0]
+		fieldName, _, _ := strings.Cut(jsonTag, ",")
 		if fieldName == "" {
 			fieldName = field.Name
 		}

@@ -165,7 +165,6 @@ func (r *subjectRegistry) CountSubjects(ctx context.Context, keyword string) (in
 		mu    sync.Mutex
 	)
 	for _, p := range ps {
-		p := p
 		eg.Go(func() error {
 			count, err := p.CountSubjects(ctx, keyword)
 			if err != nil {

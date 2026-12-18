@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"net/url"
 	"slices"
+	"uuid"
 
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/errs"
 	"github.com/Duke1616/eiam/internal/repository"
-	"github.com/google/uuid"
 	"golang.org/x/sync/errgroup"
 )
 

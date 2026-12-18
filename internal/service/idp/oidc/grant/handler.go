@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/service/idp/claims"
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/google/uuid"
 )
 
 // IKeySigner 提取 JWT 签名所需的最小接口契约
@@ -106,14 +106,12 @@ func buildClaims(payload TokenPayload, issuer string, now time.Time, ttl time.Du
 		version = payload.Claims.Version
 	}
 	return domain.IDTokenClaims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer:    issuer,
-			Subject:   payload.Claims.Subject,
-			Audience:  jwt.ClaimStrings{payload.ClientID},
-			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
-			IssuedAt:  jwt.NewNumericDate(now),
-			ID:        uuid.New().String(),
-		},
+		Issuer:            issuer,
+		Subject:           payload.Claims.Subject,
+		Audience:          jwt.ClaimStrings{payload.ClientID},
+		ExpiresAt:         jwt.NewNumericDate(now.Add(ttl)),
+		IssuedAt:          jwt.NewNumericDate(now),
+		ID:                uuid.New().String(),
 		PreferredUsername: payload.Claims.Username,
 		Version:           version,
 		Nickname:          payload.Claims.Nickname,

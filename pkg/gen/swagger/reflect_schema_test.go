@@ -44,6 +44,6 @@ func TestReflectSchemaEngine(t *testing.T) {
 	assert.Equal(t, "相关业务描述信息", exampleMap["desc"])
 
 	// 验证 reflect.Type 传参也一致
-	schemaFromType := engine.Generate(reflect.TypeOf(SampleRoleReq{}))
+	schemaFromType := engine.Generate(reflect.TypeFor[SampleRoleReq]())
 	assert.Equal(t, schema, schemaFromType)
 }

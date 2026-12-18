@@ -61,7 +61,7 @@ func (dao *identitySourceDAO) Save(ctx context.Context, source IdentitySource) (
 	}
 
 	// 更新逻辑：利用 MySQL JSON_MERGE_PATCH 实现局部更新，避免先查后改
-	updates := map[string]interface{}{
+	updates := map[string]any{
 		"name":    source.Name,
 		"enabled": source.Enabled,
 		"utime":   now,
@@ -135,7 +135,7 @@ func (dao *identitySourceDAO) Delete(ctx context.Context, id int64) error {
 
 func (dao *identitySourceDAO) ToggleEnabled(ctx context.Context, id int64) error {
 	return dao.db.WithContext(ctx).Model(&IdentitySource{}).Where("id = ?", id).
-		Updates(map[string]interface{}{
+		Updates(map[string]any{
 			"enabled": gorm.Expr("NOT enabled"),
 			"utime":   time.Now().UnixMilli(),
 		}).Error

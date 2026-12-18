@@ -109,8 +109,8 @@ func MockValue(name, goType string) any {
 	lower := strings.ToLower(name)
 
 	// 1. 切片类型处理
-	if strings.HasPrefix(goType, "[]") {
-		elemType := strings.TrimPrefix(goType, "[]")
+	if after, ok := strings.CutPrefix(goType, "[]"); ok {
+		elemType := after
 		if strings.Contains(elemType, "int") {
 			return []int{1, 2, 3}
 		}

@@ -41,7 +41,7 @@ func TestEntityCache_JitterTTL(t *testing.T) {
 	minTTL := 27 * time.Minute
 	maxTTL := 33 * time.Minute
 
-	for i := 0; i < 100; i++ {
+	for range 100 {
 		jittered := cache.JitterTTL()
 		assert.GreaterOrEqual(t, jittered, minTTL)
 		assert.LessOrEqual(t, jittered, maxTTL)

@@ -3,6 +3,7 @@ package user
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Duke1616/ecmdb/pkg/cryptox"
@@ -522,14 +523,16 @@ func TestAuthCoordinator_AuditLogs(t *testing.T) {
 
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
-			ctrl := gomock.NewController(t)
-			defer ctrl.Finish()
+			synctest.Test(t, func(t *testing.T) {
+				ctrl := gomock.NewController(t)
+				defer ctrl.Finish()
 
-			repo, tenantSvc, auditProd := tc.mock(ctrl)
-			coordinator := NewAuthCoordinator(repo, tenantSvc, nil, nil, auditProd, nil)
+				repo, tenantSvc, auditProd := tc.mock(ctrl)
+				coordinator := NewAuthCoordinator(repo, tenantSvc, nil, nil, auditProd, nil)
 
-			tc.execute(coordinator)
-			time.Sleep(50 * time.Millisecond) // 等待异步协程 RecordAuth
+				tc.execute(coordinator)
+				synctest.Wait() // 等待异步协程 RecordAuth 落定
+			})
 		})
 	}
 }

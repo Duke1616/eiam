@@ -5,11 +5,11 @@ import (
 	"fmt"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/errs"
 	"github.com/golang-jwt/jwt/v5"
-	"github.com/google/uuid"
 )
 
 type clientCredentialsGrantHandler struct {
@@ -54,14 +54,12 @@ func (h *clientCredentialsGrantHandler) Handle(ctx context.Context, req domain.T
 	ttl := 2 * time.Hour
 	claims := domain.IDTokenClaims{
 		ClientCredentials: true,
-		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer:    strings.TrimRight(issuerURL, "/"),
-			Subject:   app.ClientID, // M2M 模式下主体即为客户端应用自身标识
-			Audience:  jwt.ClaimStrings{app.ClientID},
-			ExpiresAt: jwt.NewNumericDate(now.Add(ttl)),
-			IssuedAt:  jwt.NewNumericDate(now),
-			ID:        uuid.New().String(),
-		},
+		Issuer:            strings.TrimRight(issuerURL, "/"),
+		Subject:           app.ClientID, // M2M 模式下主体即为客户端应用自身标识
+		Audience:          jwt.ClaimStrings{app.ClientID},
+		ExpiresAt:         jwt.NewNumericDate(now.Add(ttl)),
+		IssuedAt:          jwt.NewNumericDate(now),
+		ID:                uuid.New().String(),
 		PreferredUsername: app.Name,
 		TenantID:          app.TenantID,
 	}

@@ -107,10 +107,7 @@ func (s *mysqlAutoIncrementSyncer) SyncAutoIncrement(ctx context.Context, env Mi
 	).Scan(&dstAutoInc)
 
 	// 3. 取三者中最大值作为目标自增值（保证绝对只增不减）
-	newAutoInc := *srcAutoInc
-	if maxID+1 > newAutoInc {
-		newAutoInc = maxID + 1
-	}
+	newAutoInc := max(maxID+1, *srcAutoInc)
 	if dstAutoInc != nil && *dstAutoInc > newAutoInc {
 		newAutoInc = *dstAutoInc
 	}
@@ -141,7 +138,7 @@ func NewMySQLMigrator[T any](spec MySQLMigration[T]) Migrator {
 // applyDefaultTenant 反射覆写租户 ID
 func applyDefaultTenant(dst any, tenantID int64) {
 	v := reflect.ValueOf(dst)
-	if v.Kind() == reflect.Ptr {
+	if v.Kind() == reflect.Pointer {
 		v = v.Elem()
 	}
 	field := v.FieldByName("TenantID")

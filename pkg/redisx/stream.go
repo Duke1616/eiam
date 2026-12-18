@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -81,9 +82,7 @@ func WithPayloadKey(key string) PublishOption {
 // WithExtraValues 携带额外的追踪或审计元数据键值对
 func WithExtraValues(kvs map[string]any) PublishOption {
 	return func(o *publishOptions) {
-		for k, v := range kvs {
-			o.extraValues[k] = v
-		}
+		maps.Copy(o.extraValues, kvs)
 	}
 }
 
@@ -138,10 +137,8 @@ func (q *streamQueue[T]) Publish(ctx context.Context, stream string, payload T, 
 		return "", fmt.Errorf("序列化消息失败: %w", err)
 	}
 
-	values := make(map[string]interface{}, len(po.extraValues)+1)
-	for k, v := range po.extraValues {
-		values[k] = v
-	}
+	values := make(map[string]any, len(po.extraValues)+1)
+	maps.Copy(values, po.extraValues)
 	values[po.payloadKey] = dataStr
 
 	args := &redis.XAddArgs{

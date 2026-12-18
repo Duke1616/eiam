@@ -59,8 +59,7 @@ func TestBatcher_FlushTriggers(t *testing.T) {
 					assert.True(t, b.Push(item))
 				}
 				synctest.Wait()
-				time.Sleep(tc.advance)
-				synctest.Wait()
+				synctest.Sleep(tc.advance)
 
 				assert.Equal(t, tc.wantBatches, batches)
 			})
@@ -130,14 +129,12 @@ func TestBatcher_ConcurrentCloseAndPush(t *testing.T) {
 	var wg sync.WaitGroup
 	start := make(chan struct{})
 	for range workers {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
+		wg.Go(func() {
 			<-start
 			for range itemsPerWorker {
 				b.Push(1)
 			}
-		}()
+		})
 	}
 	close(start)
 	b.Close()

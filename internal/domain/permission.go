@@ -86,14 +86,14 @@ func (s Subject) URN() string {
 
 // ParseSubject 统一解析马甲标识
 func ParseSubject(s string) Subject {
-	if strings.HasPrefix(s, PrefixUser) {
-		return Subject{Type: SubjectTypeUser, ID: strings.TrimPrefix(s, PrefixUser)}
+	if after, ok := strings.CutPrefix(s, PrefixUser); ok {
+		return Subject{Type: SubjectTypeUser, ID: after}
 	}
-	if strings.HasPrefix(s, PrefixRole) {
-		return Subject{Type: SubjectTypeRole, ID: strings.TrimPrefix(s, PrefixRole)}
+	if after, ok := strings.CutPrefix(s, PrefixRole); ok {
+		return Subject{Type: SubjectTypeRole, ID: after}
 	}
-	if strings.HasPrefix(s, PrefixGroup) {
-		return Subject{Type: SubjectTypeGroup, ID: strings.TrimPrefix(s, PrefixGroup)}
+	if after, ok := strings.CutPrefix(s, PrefixGroup); ok {
+		return Subject{Type: SubjectTypeGroup, ID: after}
 	}
 	return Subject{Type: "unknown", ID: s}
 }

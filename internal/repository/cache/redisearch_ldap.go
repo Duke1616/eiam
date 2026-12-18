@@ -86,10 +86,7 @@ func (cache *redisearchLdapUserCache) Document(ctx context.Context, tid int64, u
 
 	for i := 0; i < len(allDocs); i += BatchSize {
 		start := i
-		end := start + BatchSize
-		if end > len(allDocs) {
-			end = len(allDocs)
-		}
+		end := min(start+BatchSize, len(allDocs))
 
 		batch := allDocs[start:end]
 		g.Go(func() error {
@@ -120,7 +117,7 @@ func (cache *redisearchLdapUserCache) dropDocument(ctx context.Context, tid int6
 	// Tag 字段匹配语法为 @tid:{%d}，排除当前时间戳语法为 -@updated_at:[syncTime syncTime]
 	raw := fmt.Sprintf("@tid:{%d} -@updated_at:[%d %d]", tid, syncTime, syncTime)
 
-	for iteration := 0; iteration < MaxDropIterations; iteration++ {
+	for range MaxDropIterations {
 		select {
 		case <-ctx.Done():
 			return ctx.Err()
@@ -259,4 +256,3 @@ func escapeQueryString(s string) string {
 	r := strings.NewReplacer(replacerArgs...)
 	return r.Replace(s)
 }
-

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"reflect"
 	"time"
+	"uuid"
 
 	"github.com/Duke1616/ecmdb/pkg/cryptox"
 	"github.com/Duke1616/eiam/internal/domain"
@@ -15,7 +16,7 @@ import (
 	idsource "github.com/Duke1616/eiam/internal/service/identity_source"
 	"github.com/Duke1616/eiam/internal/service/tenant"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
-	"github.com/google/uuid"
+	"github.com/Duke1616/eiam/pkg/utils/secretx"
 	"github.com/pquerna/otp"
 	"github.com/pquerna/otp/totp"
 	"github.com/samber/lo"
@@ -180,19 +181,29 @@ func (c *authCoordinator) ResolveMfaChallenge(ctx context.Context, token, code s
 		return domain.LoginResult{}, fmt.Errorf("未配置加密管理器")
 	}
 
-	secret, err := c.cm.Decrypt(u.MfaSecret)
-	if err != nil {
-		return domain.LoginResult{}, fmt.Errorf("解密 MFA 密钥失败: %w", err)
+	// MFA 种子明文只允许存在于擦除保护区内，故解密与校验必须在同一闭包内完成；
+	// 错误经调用方帧变量带出，否则会被保护区一并擦除
+	var decryptErr, validateErr error
+	valid := secretx.Do(func() bool {
+		secret, err := c.cm.Decrypt(u.MfaSecret)
+		if err != nil {
+			decryptErr = err
+			return false
+		}
+		ok, err := totp.ValidateCustom(code, secret, time.Now().UTC(), totp.ValidateOpts{
+			Period:    30,
+			Skew:      1,
+			Digits:    otp.DigitsSix,
+			Algorithm: otp.AlgorithmSHA1,
+		})
+		validateErr = err
+		return ok
+	})
+	if decryptErr != nil {
+		return domain.LoginResult{}, fmt.Errorf("解密 MFA 密钥失败: %w", decryptErr)
 	}
 
-	valid, err := totp.ValidateCustom(code, secret, time.Now().UTC(), totp.ValidateOpts{
-		Period:    30,
-		Skew:      1,
-		Digits:    otp.DigitsSix,
-		Algorithm: otp.AlgorithmSHA1,
-	})
-
-	if err != nil || !valid {
+	if validateErr != nil || !valid {
 		c.recordAuthFailure(ctx, "mfa", u.Username, errors.New("MFA 验证码错误"))
 		attempts, _ := c.repo.IncMfaAttempts(ctx, token)
 		if attempts >= MaxMfaAttempts {

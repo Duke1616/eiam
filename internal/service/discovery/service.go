@@ -3,10 +3,10 @@ package discovery
 import (
 	"context"
 	"fmt"
+	"uuid"
 
 	"github.com/Duke1616/eiam/internal/repository/cache"
 	"github.com/Duke1616/eiam/pkg/web/capability"
-	"github.com/google/uuid"
 	"github.com/gotomicro/ego/core/elog"
 )
 

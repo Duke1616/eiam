@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -161,8 +162,8 @@ func (r *Runner) Run(ctx context.Context) error {
 func (r *Runner) initEnv(ctx context.Context) (MigrationEnv, func(), error) {
 	var cleanups []func()
 	cleanup := func() {
-		for i := len(cleanups) - 1; i >= 0; i-- {
-			cleanups[i]()
+		for _, cleanup := range slices.Backward(cleanups) {
+			cleanup()
 		}
 	}
 
@@ -373,8 +374,8 @@ func closeMySQL(name string, db *gorm.DB) {
 }
 
 func (r *Runner) truncateDestinations(ctx context.Context, db *gorm.DB, store IRecordStore) error {
-	for i := len(r.migrators) - 1; i >= 0; i-- {
-		table, err := tableName(db, r.migrators[i].Destination())
+	for _, v := range slices.Backward(r.migrators) {
+		table, err := tableName(db, v.Destination())
 		if err != nil {
 			return err
 		}

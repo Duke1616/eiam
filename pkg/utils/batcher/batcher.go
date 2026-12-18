@@ -82,8 +82,7 @@ func NewBatcher[T any](flushFn FlushFunc[T], opts ...Option[T]) *Batcher[T] {
 	}
 
 	b.queue = make(chan T, b.bufferCap)
-	b.wg.Add(1)
-	go b.scheduler()
+	b.wg.Go(b.scheduler)
 
 	return b
 }
@@ -112,8 +111,6 @@ func (b *Batcher[T]) DroppedCount() uint64 {
 
 // scheduler 调度核心：结合通道事件与定时器实现双触发批处理
 func (b *Batcher[T]) scheduler() {
-	defer b.wg.Done()
-
 	ticker := time.NewTicker(b.flushInterval)
 	defer ticker.Stop()
 
@@ -135,8 +132,7 @@ func (b *Batcher[T]) scheduler() {
 		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		if err := b.flushFn(ctx, batch); err != nil {
 			lost := len(batch)
-			var partial *PartialFailure
-			if errors.As(err, &partial) && partial.Failed > 0 && partial.Failed < lost {
+			if partial, ok := errors.AsType[*PartialFailure](err); ok && partial.Failed > 0 && partial.Failed < lost {
 				lost = partial.Failed
 			}
 			b.dropCounter.Add(uint64(lost))

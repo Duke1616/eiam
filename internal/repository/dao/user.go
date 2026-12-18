@@ -188,7 +188,7 @@ func (dao *userDAO) Update(ctx context.Context, u User, ui UserProfile) (int64, 
 	err := dao.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		now := time.Now().UnixMilli()
 		// 1. 更新全球 User 基础资料：采用动态构建 map，防止零值覆盖
-		updateData := map[string]interface{}{
+		updateData := map[string]any{
 			"utime": now,
 		}
 		if u.Email != "" {
@@ -555,7 +555,7 @@ func (dao *userDAO) BatchUpsertProfilesAndIdentities(ctx context.Context, profil
 // UpdateMfa 更新用户 MFA 绑定信息
 func (dao *userDAO) UpdateMfa(ctx context.Context, id int64, mfaType, mfaSecret string) error {
 	now := time.Now().UnixMilli()
-	return dao.db.WithContext(ctx).Model(&User{}).Where("id = ?", id).Updates(map[string]interface{}{
+	return dao.db.WithContext(ctx).Model(&User{}).Where("id = ?", id).Updates(map[string]any{
 		"mfa_type":   mfaType,
 		"mfa_secret": mfaSecret,
 		"utime":      now,

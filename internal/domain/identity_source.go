@@ -74,7 +74,7 @@ type OidcIdentity struct {
 	ExternalID string             // sub
 	Username   string
 	Email      string
-	RawClaims  map[string]interface{}
+	RawClaims  map[string]any
 }
 
 // LDAPConfig LDAP 专有的配置结构
@@ -141,7 +141,7 @@ func (ident OidcIdentity) BuildUserIdentity() UserIdentity {
 	return id
 }
 
-func getClaimString(claims map[string]interface{}, keys ...string) string {
+func getClaimString(claims map[string]any, keys ...string) string {
 	for _, key := range keys {
 		v, ok := claims[key]
 		if !ok || v == nil {

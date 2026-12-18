@@ -4,13 +4,13 @@ import (
 	"context"
 	"fmt"
 	"time"
+	"uuid"
 
 	"github.com/Duke1616/ecmdb/pkg/cryptox"
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/repository"
 	"github.com/Duke1616/eiam/pkg/ldapx"
 	"github.com/ecodeclub/ekit/slice"
-	"github.com/google/uuid"
 	"github.com/gotomicro/ego/core/elog"
 )
 

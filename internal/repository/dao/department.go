@@ -79,7 +79,7 @@ func (dao *departmentDAO) Insert(ctx context.Context, d Department) (int64, erro
 
 func (dao *departmentDAO) Update(ctx context.Context, d Department) (int64, error) {
 	res := dao.db.WithContext(ctx).Model(&Department{}).
-		Where("id = ?", d.Id).Updates(map[string]interface{}{
+		Where("id = ?", d.Id).Updates(map[string]any{
 		"name":        d.Name,
 		"parent_id":   d.ParentId,
 		"sort":        d.Sort,

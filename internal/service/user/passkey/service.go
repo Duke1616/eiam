@@ -3,13 +3,13 @@ package passkey
 import (
 	"context"
 	"encoding/base64"
+	"uuid"
 
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/repository"
 	idsource "github.com/Duke1616/eiam/internal/service/identity_source"
 	"github.com/go-webauthn/webauthn/protocol"
 	"github.com/go-webauthn/webauthn/webauthn"
-	"github.com/google/uuid"
 	"github.com/sumup/aaguids-go"
 )
 
@@ -117,12 +117,11 @@ func (s *passkeyService) determineDeviceName(rawAaguid []byte, defaultName strin
 		return defaultName
 	}
 
-	// 转换为带有连字符的标准 UUID 格式 (aaguids-go 库的要求)
-	u, err := uuid.FromBytes(rawAaguid)
-	if err != nil {
+	// 转换为带有连字符的标准 UUID 格式 (aaguids-go 库的要求)，长度必须严格为 16 字节
+	if len(rawAaguid) != 16 {
 		return defaultName
 	}
-	aaguidStr := u.String()
+	aaguidStr := uuid.UUID(rawAaguid).String()
 
 	// 使用第三方库查询元数据
 	metadata, err := aaguids.GetMetadata(aaguidStr)

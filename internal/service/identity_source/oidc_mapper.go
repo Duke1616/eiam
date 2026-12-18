@@ -21,14 +21,14 @@ func (c *oidcClient) mapper() oidcIdentityMapper {
 
 type oidcIdentityMapper interface {
 	// Map 按身份源配置将外部声明映射为本地身份属性。
-	Map(sourceID int64, claims map[string]interface{}) (domain.OidcIdentity, error)
+	Map(sourceID int64, claims map[string]any) (domain.OidcIdentity, error)
 }
 
 type defaultIdentityMapper struct {
 	conf domain.OIDCConfig
 }
 
-func (m defaultIdentityMapper) Map(sourceID int64, claims map[string]interface{}) (domain.OidcIdentity, error) {
+func (m defaultIdentityMapper) Map(sourceID int64, claims map[string]any) (domain.OidcIdentity, error) {
 	username := firstNonEmptyString(claims,
 		m.conf.Mapping.Username,
 		"preferred_username",
@@ -58,7 +58,7 @@ type feishuIdentityMapper struct {
 	conf domain.OIDCConfig
 }
 
-func (m feishuIdentityMapper) Map(sourceID int64, claims map[string]interface{}) (domain.OidcIdentity, error) {
+func (m feishuIdentityMapper) Map(sourceID int64, claims map[string]any) (domain.OidcIdentity, error) {
 	username := firstNonEmptyString(claims,
 		m.conf.Mapping.Username,
 		"name",
@@ -91,7 +91,7 @@ type wechatIdentityMapper struct {
 	conf domain.OIDCConfig
 }
 
-func (m wechatIdentityMapper) Map(sourceID int64, claims map[string]interface{}) (domain.OidcIdentity, error) {
+func (m wechatIdentityMapper) Map(sourceID int64, claims map[string]any) (domain.OidcIdentity, error) {
 	username := firstNonEmptyString(claims,
 		m.conf.Mapping.Username,
 		"nickname",
@@ -129,7 +129,7 @@ func resolveProviderName(conf domain.OIDCConfig) string {
 	}
 }
 
-func firstNonEmptyString(values map[string]interface{}, keys ...string) string {
+func firstNonEmptyString(values map[string]any, keys ...string) string {
 	for _, key := range keys {
 		key = strings.TrimSpace(key)
 		if key == "" {

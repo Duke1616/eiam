@@ -103,7 +103,7 @@ func (p *TenantPlugin) handleCreate(db *gorm.DB) {
 
 	rv := db.Statement.ReflectValue
 	// 循环解开指针与接口包装，获取到底层真实的值类型
-	for rv.Kind() == reflect.Ptr || rv.Kind() == reflect.Interface {
+	for rv.Kind() == reflect.Pointer || rv.Kind() == reflect.Interface {
 		if rv.IsNil() {
 			return
 		}
@@ -124,7 +124,7 @@ func (p *TenantPlugin) handleCreate(db *gorm.DB) {
 
 // setTenantField 反射设值安全边界
 func (p *TenantPlugin) setTenantField(ctx context.Context, field *schema.Field, value reflect.Value, tid int64) {
-	for value.Kind() == reflect.Ptr || value.Kind() == reflect.Interface {
+	for value.Kind() == reflect.Pointer || value.Kind() == reflect.Interface {
 		if value.IsNil() {
 			return
 		}

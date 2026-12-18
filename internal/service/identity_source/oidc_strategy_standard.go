@@ -20,7 +20,7 @@ func (s *standardStrategy) Exchange(ctx context.Context, code string) (*oauth2.T
 	return s.client.oauth2.Exchange(ctx, code)
 }
 
-func (s *standardStrategy) ResolveClaims(ctx context.Context, token *oauth2.Token, nonce string) (map[string]interface{}, error) {
+func (s *standardStrategy) ResolveClaims(ctx context.Context, token *oauth2.Token, nonce string) (map[string]any, error) {
 	if claims, err := s.resolveIDTokenClaims(ctx, token, nonce); err != nil {
 		return nil, err
 	} else if len(claims) > 0 {
@@ -37,7 +37,7 @@ func (s *standardStrategy) ResolveClaims(ctx context.Context, token *oauth2.Toke
 	return claims, nil
 }
 
-func (s *standardStrategy) resolveIDTokenClaims(ctx context.Context, token *oauth2.Token, nonce string) (map[string]interface{}, error) {
+func (s *standardStrategy) resolveIDTokenClaims(ctx context.Context, token *oauth2.Token, nonce string) (map[string]any, error) {
 	if s.client.provider == nil {
 		return nil, nil
 	}
@@ -57,14 +57,14 @@ func (s *standardStrategy) resolveIDTokenClaims(ctx context.Context, token *oaut
 		return nil, fmt.Errorf("ID Token nonce 校验失败: 期望 %s, 实际 %s", nonce, idToken.Nonce)
 	}
 
-	claims := make(map[string]interface{})
+	claims := make(map[string]any)
 	if err = idToken.Claims(&claims); err != nil {
 		return nil, fmt.Errorf("解析 Claims 失败: %w", err)
 	}
 	return claims, nil
 }
 
-func (s *standardStrategy) resolveUserInfoClaims(ctx context.Context, token *oauth2.Token) (map[string]interface{}, error) {
+func (s *standardStrategy) resolveUserInfoClaims(ctx context.Context, token *oauth2.Token) (map[string]any, error) {
 	if s.client.conf.UserInfoURL != "" {
 		return fetchUserInfoByURL(ctx, token, s.client.conf.UserInfoURL)
 	}
@@ -78,7 +78,7 @@ func (s *standardStrategy) resolveUserInfoClaims(ctx context.Context, token *oau
 		return nil, fmt.Errorf("获取 UserInfo 失败: %w", err)
 	}
 
-	claims := make(map[string]interface{})
+	claims := make(map[string]any)
 	if err := userInfo.Claims(&claims); err != nil {
 		return nil, fmt.Errorf("解析 UserInfo 失败: %w", err)
 	}

@@ -80,7 +80,7 @@ func (dao *groupDAO) Insert(ctx context.Context, g Group) (int64, error) {
 
 func (dao *groupDAO) Update(ctx context.Context, g Group) (int64, error) {
 	res := dao.db.WithContext(ctx).Model(&Group{}).
-		Where("id = ?", g.Id).Updates(map[string]interface{}{
+		Where("id = ?", g.Id).Updates(map[string]any{
 		"name":  g.Name,
 		"desc":  g.Desc,
 		"utime": time.Now().UnixMilli(),

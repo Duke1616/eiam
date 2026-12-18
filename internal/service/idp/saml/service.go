@@ -11,6 +11,7 @@ import (
 	"io"
 	"strings"
 	"time"
+	"uuid"
 
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/errs"
@@ -19,7 +20,6 @@ import (
 	"github.com/Duke1616/eiam/internal/service/tenant"
 	"github.com/beevik/etree"
 	"github.com/crewjam/saml"
-	"github.com/google/uuid"
 	"github.com/gotomicro/ego/core/elog"
 	dsig "github.com/russellhaering/goxmldsig"
 )
@@ -131,27 +131,23 @@ func (s *samlService) GetMetadataXML(ctx context.Context, issuerURL string) (str
 		EntityID: idpEntityID,
 		IDPSSODescriptors: []saml.IDPSSODescriptor{
 			{
-				SSODescriptor: saml.SSODescriptor{
-					RoleDescriptor: saml.RoleDescriptor{
-						ProtocolSupportEnumeration: samlProtocolSAML2,
-						KeyDescriptors: []saml.KeyDescriptor{
-							{
-								Use: "signing",
-								KeyInfo: saml.KeyInfo{
-									X509Data: saml.X509Data{
-										X509Certificates: []saml.X509Certificate{
-											{Data: s.certMgr.CertificateBase64DER()},
-										},
-									},
+				ProtocolSupportEnumeration: samlProtocolSAML2,
+				KeyDescriptors: []saml.KeyDescriptor{
+					{
+						Use: "signing",
+						KeyInfo: saml.KeyInfo{
+							X509Data: saml.X509Data{
+								X509Certificates: []saml.X509Certificate{
+									{Data: s.certMgr.CertificateBase64DER()},
 								},
 							},
 						},
 					},
-					NameIDFormats: []saml.NameIDFormat{
-						nameIDFormatUnspecified,
-						nameIDFormatEmail,
-						nameIDFormatPersistent,
-					},
+				},
+				NameIDFormats: []saml.NameIDFormat{
+					nameIDFormatUnspecified,
+					nameIDFormatEmail,
+					nameIDFormatPersistent,
 				},
 				SingleSignOnServices: []saml.Endpoint{
 					{

@@ -181,8 +181,8 @@ func normalizePathAndExtractParams(rawPath string) (string, []Parameter) {
 	var params []Parameter
 	parts := strings.Split(rawPath, "/")
 	for i, part := range parts {
-		if strings.HasPrefix(part, ":") {
-			paramName := strings.TrimPrefix(part, ":")
+		if after, ok := strings.CutPrefix(part, ":"); ok {
+			paramName := after
 			parts[i] = "{" + paramName + "}"
 
 			p := Parameter{

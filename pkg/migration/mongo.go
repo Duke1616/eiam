@@ -113,10 +113,7 @@ func (s *mongoAutoIncrementSyncer) SyncAutoIncrement(ctx context.Context, env Mi
 	).Scan(&dstAutoInc)
 
 	// 3. 取三者较大值（保证绝对只增不减）
-	newAutoInc := record.NextID
-	if maxID+1 > newAutoInc {
-		newAutoInc = maxID + 1
-	}
+	newAutoInc := max(maxID+1, record.NextID)
 	if dstAutoInc != nil && *dstAutoInc > newAutoInc {
 		newAutoInc = *dstAutoInc
 	}

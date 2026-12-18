@@ -2,6 +2,7 @@ package tenant
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -348,11 +349,8 @@ func (h *Handler) BatchUnassignTenants(ctx *ginx.Context, req BatchUnassignTenan
 	}
 
 	currentUID := sess.Claims().Uid
-	for _, uid := range req.UserIDs {
-		// 禁止取消当前登录账号的租户关联
-		if uid == currentUID {
-			return ErrCannotRemoveSelf, fmt.Errorf("禁止取消当前登录账号的租户关联")
-		}
+	if slices.Contains(req.UserIDs, currentUID) {
+		return ErrCannotRemoveSelf, fmt.Errorf("禁止取消当前登录账号的租户关联")
 	}
 
 	if err := h.svc.BatchUnassignTenants(ctx.Context, req.UserIDs, req.TenantIDs); err != nil {

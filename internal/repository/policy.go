@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"maps"
 	"time"
 
 	"github.com/Duke1616/eiam/internal/domain"
@@ -228,9 +229,7 @@ func (r *policyRepository) GetAttachedBySubjects(ctx context.Context, subjects [
 	if r.cache != nil {
 		hitMap, missSubs, cacheErr := r.cache.BatchGetAttachedCodes(ctx, tid, validSubjects)
 		if cacheErr == nil {
-			for urn, codes := range hitMap {
-				subjectCodesMap[urn] = codes
-			}
+			maps.Copy(subjectCodesMap, hitMap)
 			missingSubjects = missSubs
 		} else {
 			missingSubjects = validSubjects

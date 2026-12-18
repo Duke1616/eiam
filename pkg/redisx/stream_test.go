@@ -41,25 +41,25 @@ func TestStreamQueue_ParseMessages(t *testing.T) {
 	messages := []redis.XMessage{
 		{
 			ID: "1-0",
-			Values: map[string]interface{}{
+			Values: map[string]any{
 				"payload": `{"id":1,"name":"alice"}`,
 			},
 		},
 		{
 			ID: "2-0",
-			Values: map[string]interface{}{
+			Values: map[string]any{
 				"other_field": "123",
 			},
 		},
 		{
 			ID: "3-0",
-			Values: map[string]interface{}{
+			Values: map[string]any{
 				"payload": 12345, // 非字符串
 			},
 		},
 		{
 			ID: "4-0",
-			Values: map[string]interface{}{
+			Values: map[string]any{
 				"payload": "{invalid-json",
 			},
 		},

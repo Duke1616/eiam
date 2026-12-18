@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"uuid"
 
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/Duke1616/eiam/internal/errs"
@@ -13,7 +14,6 @@ import (
 	permcontract "github.com/Duke1616/eiam/pkg/contract/permission"
 	"github.com/Duke1616/eiam/pkg/ctxutil"
 	"github.com/ecodeclub/ekit/slice"
-	"github.com/google/uuid"
 	"github.com/samber/lo"
 )
 

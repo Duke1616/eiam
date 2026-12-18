@@ -2,12 +2,12 @@ package user
 
 import (
 	"fmt"
+	"uuid"
 
 	"github.com/Duke1616/eiam/internal/domain"
 	"github.com/ecodeclub/ginx"
 	"github.com/ecodeclub/ginx/session"
 	"github.com/go-webauthn/webauthn/protocol"
-	"github.com/google/uuid"
 	"github.com/samber/lo"
 )
 

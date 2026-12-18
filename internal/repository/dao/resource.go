@@ -129,7 +129,7 @@ func (d *ResourceDAO) InsertMenu(ctx context.Context, m Menu) (int64, error) {
 }
 
 func (d *ResourceDAO) UpdateMenu(ctx context.Context, m Menu) error {
-	return d.getDB(ctx).Model(&Menu{}).Where("id = ?", m.Id).Updates(map[string]interface{}{
+	return d.getDB(ctx).Model(&Menu{}).Where("id = ?", m.Id).Updates(map[string]any{
 		"parent_id":       m.ParentId,
 		"name":            m.Name,
 		"path":            m.Path,
@@ -170,7 +170,7 @@ func (d *ResourceDAO) ListMenusByParentID(ctx context.Context, parentID int64) (
 }
 
 func (d *ResourceDAO) UpdateMenuSort(ctx context.Context, id int64, parentID int64, sort int64) error {
-	return d.getDB(ctx).Model(&Menu{}).Where("id = ?", id).Updates(map[string]interface{}{
+	return d.getDB(ctx).Model(&Menu{}).Where("id = ?", id).Updates(map[string]any{
 		"parent_id": parentID,
 		"sort":      sort,
 		"utime":     time.Now().UnixMilli(),

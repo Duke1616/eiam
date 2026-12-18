@@ -211,7 +211,6 @@ func (s *OIDCHandlerTestSuite) TestAuthorize() {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		s.T().Run(tc.name, func(t *testing.T) {
 			tc.mockSetup()
 			req := httptest.NewRequest(http.MethodGet,
@@ -311,7 +310,6 @@ func (s *OIDCHandlerTestSuite) TestToken_AuthorizationCode() {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		s.T().Run(tc.name, func(t *testing.T) {
 			tc.mockSetup()
 			req := httptest.NewRequest(http.MethodPost, "/oauth/v2/token",
@@ -450,7 +448,6 @@ func (s *OIDCHandlerTestSuite) TestUserInfo() {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		s.T().Run(tc.name, func(t *testing.T) {
 			tc.mockSetup()
 			req := httptest.NewRequest(http.MethodGet, "/userinfo", nil)
@@ -524,7 +521,6 @@ func (s *OIDCHandlerTestSuite) TestRevoke() {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		s.T().Run(tc.name, func(t *testing.T) {
 			tc.mockSetup()
 			req := httptest.NewRequest(http.MethodPost, "/oauth/v2/revoke",
@@ -572,7 +568,6 @@ func (s *OIDCHandlerTestSuite) TestLogout() {
 	}
 
 	for _, tc := range testCases {
-		tc := tc
 		s.T().Run(tc.name, func(t *testing.T) {
 			if tc.wantLocation != "" {
 				s.appSvc.EXPECT().AllowsLogoutRedirect(gomock.Any(), domain.ProtocolOIDC, "app", "https://app.example.com/logged-out").Return(true, nil)

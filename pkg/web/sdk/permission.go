@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"strings"
@@ -257,8 +258,7 @@ func (s *SDK) checkPolicy(lookup func(*gin.Context) (capability.ResourceInfo, bo
 		var res apiResult[authorizeResult]
 		if err := s.callAPI(ctx, "/api/permission/check_policy", req, &res); err != nil {
 			code := http.StatusInternalServerError
-			var status remoteStatusError
-			if errors.As(err, &status) && int(status) == http.StatusUnauthorized {
+			if status, ok := errors.AsType[remoteStatusError](err); ok && int(status) == http.StatusUnauthorized {
 				code = http.StatusUnauthorized
 			}
 			ctx.AbortWithStatus(code)
@@ -378,9 +378,7 @@ func (s *SDK) doRequest(ctx context.Context, path string, body any, headers http
 		return "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
-	for k, v := range headers {
-		req.Header[k] = v
-	}
+	maps.Copy(req.Header, headers)
 	if s.serviceToken != "" && req.Header.Get("Authorization") == "" {
 		req.Header.Set("Authorization", "Bearer "+s.serviceToken)
 	}

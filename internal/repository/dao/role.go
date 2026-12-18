@@ -77,7 +77,7 @@ func (d *RoleDAO) Insert(ctx context.Context, r Role) (int64, error) {
 
 func (d *RoleDAO) Update(ctx context.Context, r Role) (int64, error) {
 	res := d.db.WithContext(ctx).Model(&Role{}).
-		Where("id = ?", r.Id).Updates(map[string]interface{}{
+		Where("id = ?", r.Id).Updates(map[string]any{
 		"name":  r.Name,
 		"desc":  r.Desc,
 		"utime": time.Now().UnixMilli(),
@@ -145,7 +145,7 @@ func (d *RoleDAO) ListByIncludeCodes(ctx context.Context, codes []string) ([]Rol
 
 func (d *RoleDAO) UpdateInlinePolicies(ctx context.Context, code string, policies []domain.Policy) error {
 	return d.db.WithContext(ctx).Model(&Role{}).
-		Where("code = ?", code).Updates(map[string]interface{}{
+		Where("code = ?", code).Updates(map[string]any{
 		"inline_policies": sqlx.JSONColumn[[]domain.Policy]{
 			Val:   policies,
 			Valid: true,

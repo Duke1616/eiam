@@ -30,17 +30,15 @@ func Load() (Config, error) {
 	}
 
 	cfg := Config{
-		Config: migration.Config{
-			MongoDSN:           mongoDSN,
-			MongoDBName:        mongoDBName,
-			MySQLDstDSN:        viper.GetString("mysql.dsn"),
-			BatchSize:          viper.GetInt("migration.batch_size"),
-			Timeout:            viper.GetDuration("migration.timeout"),
-			AutoMigrate:        viper.GetBool("migration.auto_migrate"),
-			Truncate:           viper.GetBool("migration.truncate"),
-			DryRun:             viper.GetBool("migration.dry_run"),
-			Force:              viper.GetBool("migration.force"),
-		},
+		MongoDSN:          mongoDSN,
+		MongoDBName:       mongoDBName,
+		MySQLDstDSN:       viper.GetString("mysql.dsn"),
+		BatchSize:         viper.GetInt("migration.batch_size"),
+		Timeout:           viper.GetDuration("migration.timeout"),
+		AutoMigrate:       viper.GetBool("migration.auto_migrate"),
+		Truncate:          viper.GetBool("migration.truncate"),
+		DryRun:            viper.GetBool("migration.dry_run"),
+		Force:             viper.GetBool("migration.force"),
 		EncryptionKey:     viper.GetString("migration.identity.key"),
 		EncryptionVersion: viper.GetString("migration.identity.version"),
 		ConfigFile:        viper.ConfigFileUsed(),

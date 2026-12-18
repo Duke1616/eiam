@@ -465,14 +465,12 @@ func TestService_IntrospectToken_TableDriven(t *testing.T) {
 	// 提前使用合法密钥签发一个 Access Token
 	now := time.Now()
 	validToken, err := km.SignJWT(domain.IDTokenClaims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer:    "https://eiam.example.com",
-			Subject:   "user-999",
-			Audience:  jwt.ClaimStrings{"introspect-client"},
-			ExpiresAt: jwt.NewNumericDate(now.Add(time.Hour)),
-			IssuedAt:  jwt.NewNumericDate(now),
-			ID:        "jti-12345",
-		},
+		Issuer:            "https://eiam.example.com",
+		Subject:           "user-999",
+		Audience:          jwt.ClaimStrings{"introspect-client"},
+		ExpiresAt:         jwt.NewNumericDate(now.Add(time.Hour)),
+		IssuedAt:          jwt.NewNumericDate(now),
+		ID:                "jti-12345",
 		PreferredUsername: "alice",
 		TenantID:          1,
 	})
@@ -574,12 +572,10 @@ func TestService_IntrospectToken_TableDriven(t *testing.T) {
 func TestVerifyAccessTokenChecksAccountVersion(t *testing.T) {
 	km := newTestKeyManager(t)
 	accessToken, err := km.SignJWT(domain.IDTokenClaims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			Subject:   "7",
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute)),
-		},
-		TenantID: 3,
-		Version:  1,
+		Subject:   "7",
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute)),
+		TenantID:  3,
+		Version:   1,
 	})
 	require.NoError(t, err)
 
@@ -615,12 +611,10 @@ func TestVerifyAccessTokenChecksAccountVersion(t *testing.T) {
 func TestGetUserInfoResolvesIdentityOnce(t *testing.T) {
 	km := newTestKeyManager(t)
 	accessToken, err := km.SignJWT(domain.IDTokenClaims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			Subject:   "7",
-			ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute)),
-		},
-		TenantID: 3,
-		Version:  1,
+		Subject:   "7",
+		ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Minute)),
+		TenantID:  3,
+		Version:   1,
 	})
 	require.NoError(t, err)
 

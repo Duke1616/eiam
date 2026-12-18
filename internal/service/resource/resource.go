@@ -142,7 +142,7 @@ func (s *resourceService) ReorderMenu(ctx context.Context, id, targetPid, target
 func (s *resourceService) checkCycle(ctx context.Context, id, targetPid int64) error {
 	currentPid := targetPid
 	// 限制最大遍历深度，防止库中既有脏数据造成死循环
-	for depth := 0; depth < 100; depth++ {
+	for range 100 {
 		if currentPid == 0 {
 			return nil
 		}

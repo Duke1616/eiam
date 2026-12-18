@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/token"
+	"slices"
 	"strconv"
 )
 
@@ -67,10 +68,8 @@ func UnwindCallChain(call *ast.CallExpr) CallChain {
 // Find 查找指定方法列表中最先匹配的单步调用
 func (c CallChain) Find(methods ...string) *CallStep {
 	for i := range c {
-		for _, m := range methods {
-			if c[i].Method == m {
-				return &c[i]
-			}
+		if slices.Contains(methods, c[i].Method) {
+			return &c[i]
 		}
 	}
 	return nil

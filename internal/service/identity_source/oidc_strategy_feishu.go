@@ -61,7 +61,7 @@ func (s *feishuStrategy) Exchange(ctx context.Context, code string) (*oauth2.Tok
 	}, nil
 }
 
-func (s *feishuStrategy) ResolveClaims(ctx context.Context, token *oauth2.Token, nonce string) (map[string]interface{}, error) {
+func (s *feishuStrategy) ResolveClaims(ctx context.Context, token *oauth2.Token, nonce string) (map[string]any, error) {
 	resp, err := s.sdk.Authen.UserInfo.Get(ctx, larkcore.WithUserAccessToken(token.AccessToken))
 	if err != nil {
 		return nil, fmt.Errorf("调用飞书 SDK 获取 UserInfo 发生异常: %w", err)
@@ -72,7 +72,7 @@ func (s *feishuStrategy) ResolveClaims(ctx context.Context, token *oauth2.Token,
 	}
 
 	b, _ := json.Marshal(resp.Data)
-	var claims map[string]interface{}
+	var claims map[string]any
 	_ = json.Unmarshal(b, &claims)
 
 	if len(claims) == 0 {

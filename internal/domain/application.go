@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Duke1616/eiam/pkg/utils/secretx"
 	"github.com/samber/lo"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -266,7 +267,10 @@ func (a *Application) VerifySecret(rawSecret string) bool {
 	if a.ClientSecretHash == "" || rawSecret == "" {
 		return false
 	}
-	return bcrypt.CompareHashAndPassword([]byte(a.ClientSecretHash), []byte(rawSecret)) == nil
+	// bcrypt 慢哈希比对期间明文密钥驻留寄存器与栈，放入擦除保护区
+	return secretx.Do(func() bool {
+		return bcrypt.CompareHashAndPassword([]byte(a.ClientSecretHash), []byte(rawSecret)) == nil
+	})
 }
 
 // VerifyPKCE 校验 PKCE S256/Plain 挑战码
