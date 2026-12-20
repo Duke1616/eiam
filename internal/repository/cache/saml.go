@@ -20,6 +20,8 @@ type SamlClusterCertificate struct {
 	KeyPEM  string `json:"key_pem"`
 }
 
+//go:generate mockgen -package=cachemocks -destination=./mocks/saml.mock.go github.com/Duke1616/eiam/internal/repository/cache ISamlCache
+
 // ISamlCache SAML 协议缓存接口 (提供分布式多副本私钥与自签证书原子持久化)
 type ISamlCache interface {
 	// GetOrSetClusterCertificate 原子获取或持久化生成集群共享的 SAML 证书与私钥

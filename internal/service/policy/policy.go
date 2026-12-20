@@ -12,6 +12,8 @@ import (
 	"github.com/Duke1616/eiam/pkg/pbac"
 )
 
+//go:generate mockgen -package=policymocks -destination=./mocks/policy.mock.go github.com/Duke1616/eiam/internal/service/policy IPolicyService
+
 // IPolicyService 策略管理服务：提供权限策略的生命周期管理与授权绑定逻辑
 type IPolicyService interface {
 	// CreatePolicy 创建权限策略

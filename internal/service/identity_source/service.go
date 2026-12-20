@@ -14,6 +14,8 @@ import (
 	"github.com/gotomicro/ego/core/elog"
 )
 
+//go:generate mockgen -package=idsourcemocks -destination=./mocks/service.mock.go github.com/Duke1616/eiam/internal/service/identity_source IService
+
 type IService interface {
 	// Save 保存身份源配置，对敏感字段进行加密
 	Save(ctx context.Context, source domain.IdentitySource) (int64, error)

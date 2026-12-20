@@ -447,6 +447,8 @@ func (r *PermissionRepository) Transaction(ctx context.Context, fn func(ctx cont
 	return r.dao.Transaction(ctx, fn)
 }
 
+//go:generate mockgen -package=repomocks -destination=./mocks/role-binding.mock.go github.com/Duke1616/eiam/internal/repository IRoleBindingRepository
+
 type RoleChangeNotifier func()
 type IRoleBindingRepository interface {
 	Remove(ctx context.Context, subjects, targets []string) error

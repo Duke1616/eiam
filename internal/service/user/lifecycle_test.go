@@ -22,8 +22,8 @@ type stubTracker struct {
 	revokedAll []int64
 }
 
-func (s *stubTracker) Track(context.Context, int64, string) error  { return nil }
-func (s *stubTracker) Revoke(context.Context, int64, string) error { return nil }
+func (s *stubTracker) Track(context.Context, int64, string) error          { return nil }
+func (s *stubTracker) Revoke(context.Context, int64, string) error         { return nil }
 func (s *stubTracker) Extend(context.Context, int64, string) (bool, error) { return true, nil }
 
 func (s *stubTracker) Alive(context.Context, int64, string) (bool, error) {
@@ -358,6 +358,38 @@ func TestLifecycleServiceRejectsNonSystemOrigin(t *testing.T) {
 			assert.ErrorIs(t, err, errs.ErrUserLifecycleForbidden)
 			assert.ErrorIs(t, deps.svc.Enable(tc.ctx, 1), errs.ErrUserLifecycleForbidden)
 			assert.ErrorIs(t, deps.svc.Delete(tc.ctx, 1), errs.ErrUserLifecycleForbidden)
+		})
+	}
+}
+
+func TestBatchDeleteUsers(t *testing.T) {
+	testCases := []struct {
+		name    string
+		origin  int64
+		ids     []int64
+		wantErr error
+	}{
+		{"跨租户操作在查询前拒绝", 7, []int64{2}, errs.ErrUserLifecycleForbidden},
+		{"空列表", ctxutil.SystemTenantID, nil, nil},
+		{"去重后按首次出现顺序返回各自错误", ctxutil.SystemTenantID, []int64{2, 9, 3, 2}, nil},
+	}
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			deps := newLifecycleDeps(gomock.NewController(t))
+			ctx := ctxutil.WithTenantID(t.Context(), ctxutil.SystemTenantID)
+			ctx = ctxutil.WithOriginTenantID(ctx, tc.origin)
+			ctx = ctxutil.WithUserID(ctx, 9)
+			if tc.wantErr == nil && len(tc.ids) > 0 {
+				deps.repo.EXPECT().FindById(ctx, int64(2)).Return(domain.User{ID: 2, Status: domain.StatusActive}, nil)
+				deps.repo.EXPECT().FindById(ctx, int64(3)).Return(domain.User{}, context.Canceled)
+			}
+			got, err := deps.svc.BatchDelete(ctx, tc.ids)
+			assert.ErrorIs(t, err, tc.wantErr)
+			if tc.wantErr != nil || len(tc.ids) == 0 {
+				assert.Empty(t, got)
+				return
+			}
+			assert.Equal(t, []DeleteResult{{UserID: 2, Err: errs.ErrUserNotDisabled}, {UserID: 9, Err: errs.ErrUserSelfOperationForbidden}, {UserID: 3, Err: context.Canceled}}, got)
 		})
 	}
 }

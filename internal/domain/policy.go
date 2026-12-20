@@ -78,7 +78,7 @@ func (s Statement) MatchesAction(code string) bool {
 // ContainsServiceAction 检查语句中是否存在属于指定服务的操作
 func (s Statement) ContainsServiceAction(serviceCode string) bool {
 	return slices.ContainsFunc(s.Action, func(act string) bool {
-		return strings.HasPrefix(act, serviceCode)
+		return act == "*" || strings.HasPrefix(act, serviceCode)
 	})
 }
 

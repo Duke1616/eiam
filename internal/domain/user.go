@@ -199,6 +199,8 @@ type LoginResult struct {
 	BindToken string `json:"bind_token"`
 }
 
+//go:generate mockgen -package=domainmocks -destination=./mocks/credential-provider.mock.go -typed github.com/Duke1616/eiam/internal/domain CredentialProvider
+
 // CredentialProvider 外部凭证提供者策略接口。
 type CredentialProvider interface {
 	// Name 返回身份源唯一标识 (ldap 等)

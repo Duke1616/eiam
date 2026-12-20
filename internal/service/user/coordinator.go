@@ -370,6 +370,11 @@ func (c *authCoordinator) provisionOrLinkIdentity(ctx context.Context, provider 
 		return localUser, nil
 	}
 
+	// 只有明确查无绑定才允许自动建号，避免查询故障触发写入。
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return domain.User{}, fmt.Errorf("查询外部身份绑定失败: %w", err)
+	}
+
 	// 若为 OIDC 单点登录，检查 JIT 启用配置
 	if provider == domain.OIDC.String() {
 		config, found := c.getOIDCConfig(ctx, identity.Provider)
@@ -413,12 +418,12 @@ func (c *authCoordinator) provisionUserByIdentity(ctx context.Context, extUser d
 
 	newCtx := ctxutil.WithTenantID(ctx, personalTenantID)
 	u, err := c.repo.FindById(newCtx, uid)
-	if err == nil {
-		u.Profile.Nickname = extUser.Profile.Nickname
-		u.Profile.JobTitle = extUser.Profile.JobTitle
-		_, _ = c.repo.Update(newCtx, u)
+	if err != nil {
+		return domain.User{}, fmt.Errorf("JIT 回读新建用户失败: %w", err)
 	}
-
+	u.Profile.Nickname = extUser.Profile.Nickname
+	u.Profile.JobTitle = extUser.Profile.JobTitle
+	_, _ = c.repo.Update(newCtx, u)
 	return u, nil
 }
 
