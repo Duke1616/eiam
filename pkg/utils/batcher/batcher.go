@@ -8,12 +8,19 @@ import (
 	"time"
 )
 
+type options struct {
+	batchSize     int
+	bufferCap     int
+	flushInterval time.Duration
+	onLoss        func(total, delta uint64)
+}
+
 // Option 批处理器配置选项
-type Option[T any] func(*Batcher[T])
+type Option func(*options)
 
 // WithBatchSize 配置单批次最大容量
-func WithBatchSize[T any](size int) Option[T] {
-	return func(b *Batcher[T]) {
+func WithBatchSize(size int) Option {
+	return func(b *options) {
 		if size > 0 {
 			b.batchSize = size
 		}
@@ -21,8 +28,8 @@ func WithBatchSize[T any](size int) Option[T] {
 }
 
 // WithBufferCap 配置内存通道最大队列容量
-func WithBufferCap[T any](capacity int) Option[T] {
-	return func(b *Batcher[T]) {
+func WithBufferCap(capacity int) Option {
+	return func(b *options) {
 		if capacity > 0 {
 			b.bufferCap = capacity
 		}
@@ -30,8 +37,8 @@ func WithBufferCap[T any](capacity int) Option[T] {
 }
 
 // WithFlushInterval 配置定时强刷间隔
-func WithFlushInterval[T any](interval time.Duration) Option[T] {
-	return func(b *Batcher[T]) {
+func WithFlushInterval(interval time.Duration) Option {
+	return func(b *options) {
 		if interval > 0 {
 			b.flushInterval = interval
 		}
@@ -39,8 +46,8 @@ func WithFlushInterval[T any](interval time.Duration) Option[T] {
 }
 
 // WithLossReporter 在批处理协程完成计数后通知调用方，避免在请求路径同步告警。
-func WithLossReporter[T any](report func(total, delta uint64)) Option[T] {
-	return func(b *Batcher[T]) { b.onLoss = report }
+func WithLossReporter(report func(total, delta uint64)) Option {
+	return func(b *options) { b.onLoss = report }
 }
 
 // PartialFailure 仅在下游明确返回部分失败数量时使用，避免重复统计已接收的数据。
@@ -54,34 +61,30 @@ type FlushFunc[T any] func(ctx context.Context, batch []T) error
 // Batcher 通用高性能非阻塞异步批聚合引擎
 // 具备内存环形缓冲、定时定量双触发调度、Fail-Safe 丢弃保护与优雅停机能力
 type Batcher[T any] struct {
-	batchSize     int
-	bufferCap     int
-	flushInterval time.Duration
-	flushFn       FlushFunc[T]
+	options
+	flushFn FlushFunc[T]
 
 	queue       chan T
 	dropCounter atomic.Uint64
 	mu          sync.RWMutex
 	closed      bool
-	onLoss      func(total, delta uint64)
 	wg          sync.WaitGroup
 	closeOnce   sync.Once
 }
 
 // NewBatcher 构建并启动异步批处理器
-func NewBatcher[T any](flushFn FlushFunc[T], opts ...Option[T]) *Batcher[T] {
-	b := &Batcher[T]{
+func NewBatcher[T any](flushFn FlushFunc[T], opts ...Option) *Batcher[T] {
+	cfg := options{
 		batchSize:     50,
 		bufferCap:     2000,
 		flushInterval: 500 * time.Millisecond,
-		flushFn:       flushFn,
 	}
 
 	for _, opt := range opts {
-		opt(b)
+		opt(&cfg)
 	}
 
-	b.queue = make(chan T, b.bufferCap)
+	b := &Batcher[T]{options: cfg, flushFn: flushFn, queue: make(chan T, cfg.bufferCap)}
 	b.wg.Go(b.scheduler)
 
 	return b

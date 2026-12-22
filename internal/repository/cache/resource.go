@@ -3,10 +3,7 @@ package cache
 import (
 	"context"
 	_ "embed"
-	"encoding/json"
-	"errors"
 	"fmt"
-	"math/rand"
 	"strings"
 	"time"
 
@@ -23,6 +20,7 @@ var (
 )
 
 // IResourceCache 物理接口资源缓存
+//
 //go:generate mockgen -package=cachemocks -destination=./mocks/resource.mock.go github.com/Duke1616/eiam/internal/repository/cache IResourceCache
 type IResourceCache interface {
 	// GetAPI 获取接口缓存；未命中返回 ErrCacheNotFound
@@ -36,7 +34,7 @@ type IResourceCache interface {
 }
 
 type resourceCache struct {
-	client   redis.Cmdable
+	jsonCache
 	apiTTL   time.Duration
 	emptyTTL time.Duration
 }
@@ -44,9 +42,9 @@ type resourceCache struct {
 // NewResourceCache 创建资源缓存实例
 func NewResourceCache(client redis.Cmdable) IResourceCache {
 	return &resourceCache{
-		client:   client,
-		apiTTL:   2 * time.Hour,
-		emptyTTL: 2 * time.Minute,
+		jsonCache: jsonCache{client: client},
+		apiTTL:    2 * time.Hour,
+		emptyTTL:  2 * time.Minute,
 	}
 }
 
@@ -60,39 +58,12 @@ func (c *resourceCache) serviceKeysSet(service string) string {
 
 func (c *resourceCache) GetAPI(ctx context.Context, service, method, path string) (domain.API, error) {
 	key := c.apiKey(service, method, path)
-	val, err := c.client.Get(ctx, key).Bytes()
-	if err != nil {
-		if errors.Is(err, redis.Nil) {
-			return domain.API{}, ErrCacheNotFound
-		}
-		return domain.API{}, err
-	}
-
-	var api domain.API
-	if err = json.Unmarshal(val, &api); err != nil {
-		return domain.API{}, fmt.Errorf("反序列化 API 缓存失败: %w", err)
-	}
-
-	return api, nil
+	return c.getJSON[domain.API](ctx, key)
 }
 
 func (c *resourceCache) SetAPI(ctx context.Context, service, method, path string, api domain.API) error {
-	data, err := json.Marshal(api)
-	if err != nil {
-		return fmt.Errorf("序列化 API 缓存失败: %w", err)
-	}
-
 	key := c.apiKey(service, method, path)
-	setKey := c.serviceKeysSet(service)
-
-	ttl := c.jitterTTL(c.apiTTL)
-
-	pipe := c.client.Pipeline()
-	pipe.Set(ctx, key, data, ttl)
-	pipe.SAdd(ctx, setKey, key)
-	pipe.Expire(ctx, setKey, ttl+time.Hour)
-	_, err = pipe.Exec(ctx)
-	return err
+	return c.setIndexedJSON(ctx, key, c.serviceKeysSet(service), api, jitterTTL(c.apiTTL))
 }
 
 func (c *resourceCache) SetEmptyAPI(ctx context.Context, service, method, path string) error {
@@ -104,39 +75,11 @@ func (c *resourceCache) SetEmptyAPI(ctx context.Context, service, method, path s
 		FilterProfile: "",
 	}
 
-	data, err := json.Marshal(emptyAPI)
-	if err != nil {
-		return fmt.Errorf("序列化空 API 缓存失败: %w", err)
-	}
-
 	key := c.apiKey(service, method, path)
-	setKey := c.serviceKeysSet(service)
-
-	pipe := c.client.Pipeline()
-	pipe.Set(ctx, key, data, c.emptyTTL)
-	pipe.SAdd(ctx, setKey, key)
-	pipe.Expire(ctx, setKey, c.emptyTTL+time.Hour)
-	_, err = pipe.Exec(ctx)
-	return err
+	return c.setIndexedJSON(ctx, key, c.serviceKeysSet(service), emptyAPI, c.emptyTTL)
 }
 
 func (c *resourceCache) InvalidateServiceAPIs(ctx context.Context, service string) error {
 	setKey := c.serviceKeysSet(service)
 	return c.client.Eval(ctx, luaInvalidateService, []string{setKey}).Err()
-}
-
-// jitterTTL 为过期时间增加 ±10% 随机抖动，打散失效时间窗口
-func (c *resourceCache) jitterTTL(base time.Duration) time.Duration {
-	if base <= 0 {
-		return base
-	}
-	jitterRange := int64(base / 10)
-	if jitterRange <= 0 {
-		return base
-	}
-	jitter := time.Duration(rand.Int63n(jitterRange))
-	if rand.Intn(2) == 0 {
-		return base + jitter
-	}
-	return base - jitter
 }

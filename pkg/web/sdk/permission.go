@@ -128,12 +128,12 @@ func NewSDKWithURL(baseURL string, opts ...Option) *SDK {
 	// 启动企业级内生合规审计批处理引擎 (Fail-Safe 丢弃保护，业务执行 0ms 延迟损耗)
 	sdk.batcher = batcher.NewBatcher(
 		sdk.flushAuditBatch,
-		batcher.WithLossReporter[OperationRecord](func(total, delta uint64) {
+		batcher.WithLossReporter(func(total, delta uint64) {
 			sdk.logger.Error("内生操作审计上报丢失", elog.Int64("dropped_total", int64(total)), elog.Int64("dropped_since_last_report", int64(delta)))
 		}),
-		batcher.WithBatchSize[OperationRecord](50),
-		batcher.WithBufferCap[OperationRecord](2000),
-		batcher.WithFlushInterval[OperationRecord](500*time.Millisecond),
+		batcher.WithBatchSize(50),
+		batcher.WithBufferCap(2000),
+		batcher.WithFlushInterval(500*time.Millisecond),
 	)
 
 	return sdk
@@ -146,14 +146,15 @@ func (s *SDK) Close() {
 	}
 }
 
-// flushAuditBatch 后台单协程批量聚合投递至 EIAM 服务端接收端点
+type auditBatchResult struct {
+	Received int `json:"received"`
+	Accepted int `json:"accepted"`
+	Failed   int `json:"failed"`
+}
+
 func (s *SDK) flushAuditBatch(ctx context.Context, batch []OperationRecord) error {
-	var res apiResult[struct {
-		Received int `json:"received"`
-		Accepted int `json:"accepted"`
-		Failed   int `json:"failed"`
-	}]
-	if err := s.callAPIWithCtx(ctx, "/api/audit/batch", map[string]any{"records": batch}, &res); err != nil {
+	res, _, err := s.doRequest[auditBatchResult](ctx, "/api/audit/batch", map[string]any{"records": batch}, nil)
+	if err != nil {
 		return fmt.Errorf("上报审计批次: %w", err)
 	}
 	data := res.Data
@@ -214,8 +215,8 @@ func (identity checkLoginResp) bind(ctx *gin.Context) error {
 // CheckLogin 登录检查中间件
 func (s *SDK) CheckLogin() gin.HandlerFunc {
 	return func(ctx *gin.Context) {
-		var res apiResult[checkLoginResp]
-		if err := s.callAPI(ctx, "/api/permission/check_login", nil, &res); err != nil {
+		res, err := s.callAPI[checkLoginResp](ctx, "/api/permission/check_login", nil)
+		if err != nil {
 			s.logger.Error("CheckLogin 远程鉴权失败", elog.FieldErr(err))
 			ctx.AbortWithStatus(http.StatusInternalServerError)
 			return
@@ -255,8 +256,8 @@ func (s *SDK) checkPolicy(lookup func(*gin.Context) (capability.ResourceInfo, bo
 			Path:            s.resolvePolicyPath(ctx.FullPath()),
 			IncludeIdentity: true,
 		}
-		var res apiResult[authorizeResult]
-		if err := s.callAPI(ctx, "/api/permission/check_policy", req, &res); err != nil {
+		res, err := s.callAPI[authorizeResult](ctx, "/api/permission/check_policy", req)
+		if err != nil {
 			code := http.StatusInternalServerError
 			if status, ok := errors.AsType[remoteStatusError](err); ok && int(status) == http.StatusUnauthorized {
 				code = http.StatusUnauthorized
@@ -334,7 +335,7 @@ func normalizePathPrefix(prefix string) string {
 }
 
 // callAPI 内部处理透传和请求发送
-func (s *SDK) callAPI(ctx *gin.Context, path string, body any, out any) error {
+func (s *SDK) callAPI[T any](ctx *gin.Context, path string, body any) (apiResult[T], error) {
 	headers := make(http.Header, len(forwardHeaders))
 	for _, key := range forwardHeaders {
 		if val := ctx.GetHeader(key); val != "" {
@@ -342,16 +343,11 @@ func (s *SDK) callAPI(ctx *gin.Context, path string, body any, out any) error {
 		}
 	}
 
-	setCookie, err := s.doRequest(ctx.Request.Context(), path, body, headers, out)
+	res, setCookie, err := s.doRequest[T](ctx.Request.Context(), path, body, headers)
 	if setCookie != "" {
 		ctx.Header("Set-Cookie", setCookie)
 	}
-	return err
-}
-
-func (s *SDK) callAPIWithCtx(ctx context.Context, path string, body any, out any) error {
-	_, err := s.doRequest(ctx, path, body, nil, out)
-	return err
+	return res, err
 }
 
 type remoteStatusError int
@@ -360,7 +356,8 @@ func (e remoteStatusError) Error() string {
 	return fmt.Sprintf("鉴权中心状态异常: %d", e)
 }
 
-func (s *SDK) doRequest(ctx context.Context, path string, body any, headers http.Header, out any) (string, error) {
+func (s *SDK) doRequest[T any](ctx context.Context, path string, body any, headers http.Header) (apiResult[T], string, error) {
+	var res apiResult[T]
 	var bodyReader io.Reader = http.NoBody
 	if body != nil {
 		buf := bufferPool.Get().(*bytes.Buffer)
@@ -368,14 +365,14 @@ func (s *SDK) doRequest(ctx context.Context, path string, body any, headers http
 		defer bufferPool.Put(buf)
 
 		if err := json.NewEncoder(buf).Encode(body); err != nil {
-			return "", err
+			return res, "", err
 		}
 		bodyReader = buf
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "POST", s.baseURL+path, bodyReader)
 	if err != nil {
-		return "", err
+		return res, "", err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	maps.Copy(req.Header, headers)
@@ -386,19 +383,17 @@ func (s *SDK) doRequest(ctx context.Context, path string, body any, headers http
 	resp, err := s.client.Do(req)
 	if err != nil {
 		s.logger.Error("请求鉴权中心服务失败", elog.FieldErr(err), elog.String("path", path))
-		return "", err
+		return res, "", err
 	}
 	defer resp.Body.Close()
 
 	setCookie := resp.Header.Get("Set-Cookie")
 	if resp.StatusCode != http.StatusOK {
-		return setCookie, remoteStatusError(resp.StatusCode)
+		return res, setCookie, remoteStatusError(resp.StatusCode)
 	}
 
-	if out != nil {
-		if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
-			return setCookie, err
-		}
+	if err := json.NewDecoder(resp.Body).Decode(&res); err != nil {
+		return apiResult[T]{}, setCookie, fmt.Errorf("解析鉴权中心响应 %s: %w", path, err)
 	}
-	return setCookie, nil
+	return res, setCookie, nil
 }

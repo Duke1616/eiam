@@ -34,6 +34,44 @@ func (s *defaultJSONSerializer[T]) Unmarshal(data []byte, val *T) error {
 	return json.Unmarshal(data, val)
 }
 
+type jsonCache struct {
+	client redis.Cmdable
+}
+
+func (c jsonCache) getJSON[T any](ctx context.Context, key string) (T, error) {
+	var zero T
+	data, err := c.client.Get(ctx, key).Bytes()
+	if errors.Is(err, redis.Nil) {
+		return zero, ErrCacheNotFound
+	}
+	if err != nil {
+		return zero, fmt.Errorf("读取 JSON 缓存: %w", err)
+	}
+
+	var value T
+	if err := json.Unmarshal(data, &value); err != nil {
+		return zero, fmt.Errorf("反序列化 %T 缓存: %w", zero, err)
+	}
+	return value, nil
+}
+
+func (c jsonCache) setIndexedJSON[T any](ctx context.Context, key, index string, value T, ttl time.Duration) error {
+	data, err := json.Marshal(value)
+	if err != nil {
+		return fmt.Errorf("序列化 %T 缓存: %w", value, err)
+	}
+
+	pipe := c.client.Pipeline()
+	pipe.Set(ctx, key, data, ttl)
+	pipe.SAdd(ctx, index, key)
+	// 索引需要在数据过期后保留一段时间，供批量失效脚本查找。
+	pipe.Expire(ctx, index, ttl+time.Hour)
+	if _, err := pipe.Exec(ctx); err != nil {
+		return fmt.Errorf("写入缓存及失效索引: %w", err)
+	}
+	return nil
+}
+
 // StateCache 这是一个通用的泛型缓存，用于处理“存入 -> 读取 -> 立即销毁”的临时状态逻辑
 type StateCache[T any] struct {
 	client     redis.Cmdable
@@ -130,12 +168,16 @@ func (c *EntityCache[T]) Key(tid int64, code string) string {
 // JitterTTL 增加 ±10% 随机抖动，防止大批量热点实体在同一瞬间集体过期引发缓存雪崩
 // 基于 Go 1.22+ math/rand/v2 原生无锁随机源，消除高并发下的全局互斥锁竞争
 func (c *EntityCache[T]) JitterTTL() time.Duration {
-	if c.ttl <= 0 {
-		return c.ttl
+	return jitterTTL(c.ttl)
+}
+
+func jitterTTL(ttl time.Duration) time.Duration {
+	if ttl <= 0 {
+		return ttl
 	}
-	jitterRange := float64(c.ttl) * 0.2 // ±10% 范围共计 20%
+	jitterRange := float64(ttl) * 0.2 // ±10% 范围共计 20%
 	jitter := time.Duration(rand.Float64() * jitterRange)
-	base := time.Duration(float64(c.ttl) * 0.9) // 基础为 90%
+	base := time.Duration(float64(ttl) * 0.9) // 基础为 90%
 	return base + jitter
 }
 

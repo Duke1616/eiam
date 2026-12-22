@@ -52,7 +52,7 @@ func TestBatcher_FlushTriggers(t *testing.T) {
 					batches = append(batches, slices.Clone(batch))
 					return nil
 				}
-				b := NewBatcher(flush, WithBatchSize[int](3), WithFlushInterval[int](time.Second))
+				b := NewBatcher(flush, WithBatchSize(3), WithFlushInterval(time.Second))
 				defer b.Close()
 
 				for _, item := range tc.input {
@@ -74,7 +74,7 @@ func TestBatcher_DropProtection(t *testing.T) {
 			<-release
 			return nil
 		}
-		b := NewBatcher(flush, WithBatchSize[int](1), WithBufferCap[int](2))
+		b := NewBatcher(flush, WithBatchSize(1), WithBufferCap(2))
 
 		assert.True(t, b.Push(1))
 		synctest.Wait()
@@ -104,7 +104,7 @@ func TestBatcher_CloseReportsFinalLoss(t *testing.T) {
 			var total, delta uint64
 			flush := func(context.Context, []int) error { return tc.flushErr }
 			report := func(n, d uint64) { total, delta = n, d }
-			b := NewBatcher(flush, WithLossReporter[int](report), WithFlushInterval[int](time.Hour))
+			b := NewBatcher(flush, WithLossReporter(report), WithFlushInterval(time.Hour))
 
 			assert.True(t, b.Push(1))
 			assert.True(t, b.Push(2))

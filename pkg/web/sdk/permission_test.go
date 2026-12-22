@@ -213,6 +213,7 @@ func TestStandardHeadersForwarded(t *testing.T) {
 	var receivedHeaders http.Header
 	authServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		receivedHeaders = r.Header.Clone()
+		w.Header().Set("Set-Cookie", "session=renewed; HttpOnly")
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(apiResult[authorizeResult]{
 			Data: authorizeResult{
@@ -241,6 +242,7 @@ func TestStandardHeadersForwarded(t *testing.T) {
 	engine.ServeHTTP(resp, req)
 
 	assert.Equal(t, http.StatusOK, resp.Code)
+	assert.Equal(t, "session=renewed; HttpOnly", resp.Header().Get("Set-Cookie"))
 	assert.Equal(t, "Bearer test-token", receivedHeaders.Get("Authorization"))
 	assert.Equal(t, "session=test-cookie", receivedHeaders.Get("Cookie"))
 	assert.Equal(t, "req-123456", receivedHeaders.Get("X-Request-Id"))

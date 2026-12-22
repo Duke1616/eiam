@@ -4,9 +4,7 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
-	"errors"
 	"fmt"
-	"math/rand"
 	"slices"
 	"strings"
 	"time"
@@ -51,15 +49,15 @@ type IPermissionCache interface {
 }
 
 type permissionCache struct {
-	client redis.Cmdable
-	ttl    time.Duration
+	jsonCache
+	ttl time.Duration
 }
 
 // NewPermissionCache 创建权限仓库缓存实例
 func NewPermissionCache(client redis.Cmdable) IPermissionCache {
 	return &permissionCache{
-		client: client,
-		ttl:    2 * time.Hour,
+		jsonCache: jsonCache{client: client},
+		ttl:       2 * time.Hour,
 	}
 }
 
@@ -69,20 +67,7 @@ func (c *permissionCache) resCodesKey(resURN string) string {
 
 func (c *permissionCache) GetCodesByResource(ctx context.Context, resURN string) ([]string, error) {
 	key := c.resCodesKey(resURN)
-	val, err := c.client.Get(ctx, key).Bytes()
-	if err != nil {
-		if errors.Is(err, redis.Nil) {
-			return nil, ErrCacheNotFound
-		}
-		return nil, err
-	}
-
-	var codes []string
-	if err = json.Unmarshal(val, &codes); err != nil {
-		return nil, fmt.Errorf("反序列化权限映射缓存失败: %w", err)
-	}
-
-	return codes, nil
+	return c.getJSON[[]string](ctx, key)
 }
 
 func (c *permissionCache) SetCodesByResource(ctx context.Context, resURN string, codes []string) error {
@@ -92,7 +77,7 @@ func (c *permissionCache) SetCodesByResource(ctx context.Context, resURN string,
 	}
 
 	key := c.resCodesKey(resURN)
-	ttl := c.jitterTTL(c.ttl)
+	ttl := jitterTTL(c.ttl)
 
 	return c.client.Set(ctx, key, data, ttl).Err()
 }
@@ -122,38 +107,12 @@ func (c *permissionCache) parentKeysSet() string {
 
 func (c *permissionCache) GetParentsByNeeds(ctx context.Context, codes []string) ([]string, error) {
 	key := c.parentsKey(codes)
-	val, err := c.client.Get(ctx, key).Bytes()
-	if err != nil {
-		if errors.Is(err, redis.Nil) {
-			return nil, ErrCacheNotFound
-		}
-		return nil, err
-	}
-
-	var parents []string
-	if err = json.Unmarshal(val, &parents); err != nil {
-		return nil, fmt.Errorf("反序列化权限拓扑缓存失败: %w", err)
-	}
-
-	return parents, nil
+	return c.getJSON[[]string](ctx, key)
 }
 
 func (c *permissionCache) SetParentsByNeeds(ctx context.Context, codes []string, parents []string) error {
-	data, err := json.Marshal(parents)
-	if err != nil {
-		return fmt.Errorf("序列化权限拓扑缓存失败: %w", err)
-	}
-
 	key := c.parentsKey(codes)
-	setKey := c.parentKeysSet()
-	ttl := c.jitterTTL(c.ttl)
-
-	pipe := c.client.Pipeline()
-	pipe.Set(ctx, key, data, ttl)
-	pipe.SAdd(ctx, setKey, key)
-	pipe.Expire(ctx, setKey, ttl+time.Hour)
-	_, err = pipe.Exec(ctx)
-	return err
+	return c.setIndexedJSON(ctx, key, c.parentKeysSet(), parents, jitterTTL(c.ttl))
 }
 
 func (c *permissionCache) actionsKey(actions []string) string {
@@ -168,38 +127,12 @@ func (c *permissionCache) actionKeysSet() string {
 
 func (c *permissionCache) GetPermissionsByActions(ctx context.Context, actions []string) ([]domain.Permission, error) {
 	key := c.actionsKey(actions)
-	val, err := c.client.Get(ctx, key).Bytes()
-	if err != nil {
-		if errors.Is(err, redis.Nil) {
-			return nil, ErrCacheNotFound
-		}
-		return nil, err
-	}
-
-	var perms []domain.Permission
-	if err = json.Unmarshal(val, &perms); err != nil {
-		return nil, fmt.Errorf("反序列化权限元数据缓存失败: %w", err)
-	}
-
-	return perms, nil
+	return c.getJSON[[]domain.Permission](ctx, key)
 }
 
 func (c *permissionCache) SetPermissionsByActions(ctx context.Context, actions []string, perms []domain.Permission) error {
-	data, err := json.Marshal(perms)
-	if err != nil {
-		return fmt.Errorf("序列化权限元数据缓存失败: %w", err)
-	}
-
 	key := c.actionsKey(actions)
-	setKey := c.actionKeysSet()
-	ttl := c.jitterTTL(c.ttl)
-
-	pipe := c.client.Pipeline()
-	pipe.Set(ctx, key, data, ttl)
-	pipe.SAdd(ctx, setKey, key)
-	pipe.Expire(ctx, setKey, ttl+time.Hour)
-	_, err = pipe.Exec(ctx)
-	return err
+	return c.setIndexedJSON(ctx, key, c.actionKeysSet(), perms, jitterTTL(c.ttl))
 }
 
 // manifestKey 清单内容随租户可见服务而异，键必须带租户维度，否则首个填充者的清单会被其他租户读到
@@ -213,38 +146,12 @@ func (c *permissionCache) manifestKeysSet() string {
 
 func (c *permissionCache) GetManifest(ctx context.Context) (domain.PermissionManifest, error) {
 	key := c.manifestKey(ctxutil.GetTenantID(ctx).Int64())
-	val, err := c.client.Get(ctx, key).Bytes()
-	if err != nil {
-		if errors.Is(err, redis.Nil) {
-			return domain.PermissionManifest{}, ErrCacheNotFound
-		}
-		return domain.PermissionManifest{}, err
-	}
-
-	var manifest domain.PermissionManifest
-	if err = json.Unmarshal(val, &manifest); err != nil {
-		return domain.PermissionManifest{}, fmt.Errorf("反序列化权限清单缓存失败: %w", err)
-	}
-
-	return manifest, nil
+	return c.getJSON[domain.PermissionManifest](ctx, key)
 }
 
 func (c *permissionCache) SetManifest(ctx context.Context, manifest domain.PermissionManifest) error {
-	data, err := json.Marshal(manifest)
-	if err != nil {
-		return fmt.Errorf("序列化权限清单缓存失败: %w", err)
-	}
-
 	key := c.manifestKey(ctxutil.GetTenantID(ctx).Int64())
-	setKey := c.manifestKeysSet()
-	ttl := c.jitterTTL(c.ttl)
-
-	pipe := c.client.Pipeline()
-	pipe.Set(ctx, key, data, ttl)
-	pipe.SAdd(ctx, setKey, key)
-	pipe.Expire(ctx, setKey, ttl+time.Hour)
-	_, err = pipe.Exec(ctx)
-	return err
+	return c.setIndexedJSON(ctx, key, c.manifestKeysSet(), manifest, jitterTTL(c.ttl))
 }
 
 func (c *permissionCache) ClearAllPermissionCaches(ctx context.Context) error {
@@ -254,20 +161,4 @@ func (c *permissionCache) ClearAllPermissionCaches(ctx context.Context) error {
 	pipe.Eval(ctx, luaInvalidateParents, []string{c.manifestKeysSet()})
 	_, err := pipe.Exec(ctx)
 	return err
-}
-
-// jitterTTL 为过期时间增加 ±10% 随机抖动，避免缓存雪崩
-func (c *permissionCache) jitterTTL(base time.Duration) time.Duration {
-	if base <= 0 {
-		return base
-	}
-	jitterRange := int64(base / 10)
-	if jitterRange <= 0 {
-		return base
-	}
-	jitter := time.Duration(rand.Int63n(jitterRange))
-	if rand.Intn(2) == 0 {
-		return base + jitter
-	}
-	return base - jitter
 }
